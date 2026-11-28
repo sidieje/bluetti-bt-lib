@@ -177,9 +177,8 @@ either. They are named `ctrl_*` regardless, so the entity names do not change
 when the write side lands.
 
 The Charger 2 also reports the two charging settings the app owns:
-`charging_voltage` (register 15599, in 0.1 V) and `charging_power` (15620, in
-W). Both follow the app — 45.0 V read as 450, and moving the power from 400 W
-to 300 W moved the register from 0x0190 to 0x012C — and both are read only,
+`charging_voltage` (register 15603, held in tenths of a volt) and
+`charging_power` (15620, in W). Both follow the app, and both are read only,
 because they decide how hard the station is charged and the app already sets
 them. They were added without lengthening the poll: the profile merges its
 settings registers a little wider (see `max_poll_gap` on the profile), so the

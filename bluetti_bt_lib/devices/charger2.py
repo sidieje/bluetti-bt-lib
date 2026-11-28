@@ -17,10 +17,10 @@ from ..fields import (
 
 # What is known about the Charger 2 registers that are not fields. Dumps are
 # from a Charger 2 on 28 Nov 2026 unless another date is given; haaarps's
-# readings are from PR #104 and Patrick762's from issue #115.
+# readings are from PR #104 and Apfuntimes's from issue #115.
 #
 #   15514 follows the system switch: haaarps saw 0 with charging off and 100
-#     with it on, while Patrick762's dump holds 288. What it counts has not
+#     with it on, while Apfuntimes's dump holds 288. What it counts has not
 #     been worked out.
 #   15596-15599 mirror 15600-15603, so the control word, the 0 and the 50
 #     between it and the charging voltage, and the charging voltage itself
@@ -29,7 +29,7 @@ from ..fields import (
 #     with nothing on a real unit, even though 15599 answers on its own in a
 #     single-register sweep.
 #   15598/15602 = 50, 15604 = 240, 15605 = 126, 15606 = 300, 15608 = 900.
-#     Patrick762 read these as a 24.0 V system threshold, a 12.6 V starter
+#     Apfuntimes read these as a 24.0 V system threshold, a 12.6 V starter
 #     battery turn-on, and 300 W / 900 W power limits. Nobody has moved one of
 #     them from the app and watched, so none of it is confirmed and none of it
 #     is reported.

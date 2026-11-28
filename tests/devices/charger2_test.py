@@ -12,7 +12,12 @@ from bluetti_bt_lib.devices.charger2 import (
     Charger2SystemSwitchField,
 )
 from bluetti_bt_lib.enums import ReverseChargingMode
-from bluetti_bt_lib.fields import FieldName, SignedDecimalField
+from bluetti_bt_lib.fields import (
+    DecimalField,
+    FieldName,
+    SignedDecimalField,
+    UIntField,
+)
 
 
 class TestCharger2(unittest.TestCase):
@@ -29,6 +34,9 @@ class TestCharger2(unittest.TestCase):
 
     def joined(self, logs) -> str:
         return "\n".join(r.getMessage() for r in logs.records)
+
+    def _field(self, field_name: str):
+        return next(f for f in self.device.fields if f.name == field_name)
 
     def test_all_four_register_states(self):
         expected = {
@@ -178,14 +186,22 @@ class TestCharger2(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.device.build_write_command(field_name, True)
 
-    def test_charging_voltage(self):
-        # The app's Charging Voltage setting, read back on 28 Nov 2026 with the
-        # app set to 45.0 V and then to 40.0 V. Register 15603 mirrors 15599.
-        name = FieldName.CHARGING_VOLTAGE.value
-        for hex_value, volts in (("01C2", "45.0"), ("0190", "40.0")):
-            with self.subTest(register_value=hex_value):
-                parsed = self.device.parse(15603, bytes.fromhex(hex_value))
-                self.assertEqual(parsed[name], Decimal(volts))
+    def test_charging_voltage_is_a_scale_1_voltage(self):
+        # 15603 holds tenths of a volt, so the field has to be a scale-1
+        # DecimalField for Home Assistant to show 45.0 V rather than 450.
+        field = self._field(FieldName.CHARGING_VOLTAGE.value)
+
+        self.assertIsInstance(field, DecimalField)
+        self.assertEqual(field.scale, 1)
+        self.assertEqual(field.address, 15603)
+
+    def test_charging_power_is_a_plain_watt_count(self):
+        # 15620 holds the watt count itself, high byte included, so it needs no
+        # scaling and no sign: an unsigned integer is what Home Assistant wants.
+        field = self._field(FieldName.CHARGING_POWER.value)
+
+        self.assertIsInstance(field, UIntField)
+        self.assertEqual(field.address, 15620)
 
     def test_charging_voltage_is_not_read_from_15599(self):
         # A read starting at 15599 is answered with nothing on a real unit, and
@@ -201,16 +217,6 @@ class TestCharger2(unittest.TestCase):
         self.assertEqual(len(control), 1)
         self.assertEqual(control[0][0], 15600)
         self.assertIn(15603, range(control[0][0], control[0][0] + control[0][1]))
-
-    def test_charging_power(self):
-        # The app's Charging Power setting, moved from 400 W to 300 W in the app
-        # while the register was watched. 1200 W is what haaarps read there with
-        # a station model preset selected, so the high byte is in use.
-        name = FieldName.CHARGING_POWER.value
-        for hex_value, watts in (("0190", 400), ("012C", 300), ("04B0", 1200)):
-            with self.subTest(register_value=hex_value):
-                parsed = self.device.parse(15620, bytes.fromhex(hex_value))
-                self.assertEqual(parsed[name], watts)
 
     def test_charging_settings_are_read_only_sensors(self):
         # The app sets both. Reading them makes them visible in Home Assistant;

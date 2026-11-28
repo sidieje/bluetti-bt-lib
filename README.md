@@ -119,6 +119,33 @@ verified write will not pulse at all while 174 cannot be read, because a pulse
 of unknown direction cannot deliver the state that call promises; a plain write
 sends it anyway rather than lose the control over one failed read.
 
+The Elite 100 V2 and the Elite 100 mini carry a `ctrl_power_off` switch instead.
+They share register 2013 with the standby control, but neither model has
+standby, so the only thing the word does there is shut the station down and the
+only way back on is the front panel. That makes the switch one-way rather than a
+pulse: it always reports off, because a station still answering has not been
+switched off and one that has is no longer answering; turning it off sends
+nothing, since no word on 2013 means "stay on"; and turning it on sends the word
+without waiting to read a state back, because the read-back would find the link
+down and report a power off that had worked as a write that had not landed. The
+word is 1, confirmed on an Elite 100 V2; the 2 the Apex 300 answers with is
+taken at 2013 on this model - no refusal, no response timeout - and does
+nothing, which is what a standby command looks like where there is no standby to
+enter. The Elite 100 mini shares the control and was not swept separately.
+
+The Apex 300 has standby, so it carries both switches on the same register: the
+standby pulse sends 2 and `ctrl_power_off` sends 1. The app offers the owner a
+choice between the two when powering the unit off - a Sleep mode setting whose
+description reads "When enabled, choose Sleep mode or Shut Down when powering
+off the unit. Sleep mode allows remote power-on via the app" - and nothing on
+the station reports which way that setting is set, so the actions stay two
+switches rather than one control that would have to know the owner's app
+setting before it meant anything. With Sleep mode enabled the standby switch
+moves the station in and out of standby and the power-off switch shuts it down;
+with it disabled the standby pulse is ignored and the power-off switch still
+turns the unit off. The 1 follows from the app's own wording and from the Elite
+100 V2 rather than from a sweep on an Apex 300.
+
 The eco auto-off thresholds (registers 2016 and 2019) are readable on most
 Elite portables, but they are only writable where an owner has confirmed the
 Bluetti app offers them, and the ranges differ per model: 5-20 W on DC and

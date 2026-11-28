@@ -8,6 +8,7 @@ from ..fields import (
     BoolFieldNonZero,
     SwitchField,
     PulseSwitchField,
+    OneWaySwitchField,
     SelectField,
     NumberField,
     SharedRegisterControlField,
@@ -384,6 +385,16 @@ class BluettiDevice:
             # The station takes one fixed pulse whichever way it is asked to
             # move; which way it goes depends on the state it is already in.
             value = field.pulse_value
+        elif isinstance(field, OneWaySwitchField):
+            if not field.allowed_write_type(value):
+                return None
+            if not value:
+                # Turning a one-way switch off asks for the state it is always
+                # in. There is no word there that means "stay on", so there is
+                # no command to build; DeviceWriter answers the request
+                # without one rather than reporting it as a rejected write.
+                return None
+            value = field.action_value
         elif isinstance(field, SelectField):
             option = field.to_option(value)
             if option is None:

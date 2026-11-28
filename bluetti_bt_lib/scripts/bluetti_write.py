@@ -10,6 +10,7 @@ from bleak import BleakClient
 
 from ..bluetooth import DeviceWriter, DeviceWriterConfig
 from ..bluetooth.device_reader import DeviceReader, DeviceReaderConfig
+from ..fields import OneWaySwitchField
 from ..utils.device_builder import build_device
 from bleak.exc import BleakError
 
@@ -25,6 +26,30 @@ async def async_write(
         return
 
     print("Client created")
+
+    # A one-way switch has no value of its own to write: the word it sends is a
+    # property of the field, so --on means "send the word" and there is nothing
+    # for the caller to choose. -v overrides that word, which is how a model
+    # whose word has not been confirmed gets swept without a rebuild per
+    # candidate. The device here is built fresh for this run, so the override
+    # cannot leak into anything else.
+    one_way = next(
+        (
+            f
+            for f in built.fields
+            if f.name == field and isinstance(f, OneWaySwitchField)
+        ),
+        None,
+    )
+    if one_way is not None:
+        if isinstance(value, int) and not isinstance(value, bool):
+            if not 0 <= value <= 0xFFFF:
+                print(f"Word out of range 0-65535: {value}")
+                return
+            one_way.action_value = value
+            value = True
+        if value is True:
+            print(f"Writing {one_way.action_value} to register {one_way.address}")
 
     # A field that is half of a shared state word needs a reader to supply the
     # rest of that word, so the writer has to be built on the reader's link.
@@ -133,7 +158,12 @@ def start():
     value_group.add_argument(
         "--off", action="store_true", help="Turn the field off (takes no value)"
     )
-    parser.add_argument("-v", "--value", type=int, help="Value to write")
+    parser.add_argument(
+        "-v",
+        "--value",
+        type=int,
+        help="Value to write (for a one-way switch, the word to send)",
+    )
     parser.add_argument(
         "-s", "--select", type=str, help="Value to write to a Select/Enum field"
     )

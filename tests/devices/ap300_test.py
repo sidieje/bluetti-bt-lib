@@ -2,6 +2,7 @@ import struct
 import unittest
 
 from bluetti_bt_lib.devices import AP300, EL100V2, EL100mini, EL200V2, EL300
+from bluetti_bt_lib.fields import OneWaySwitchField
 
 # The Apex 300 shares the Elite V2 register map, so its profile is a copy of
 # the EL100V2 layout apart from the one register recorded below. An owner's
@@ -16,6 +17,13 @@ EL100V2_ONLY_DIFFERENCE = (GRID_CHARGE_SWITCH, 2008, 1)
 # switch in its app, so the Apex 300 is the unit that could be asked.
 SLEEP_SWITCH = ("ctrl_sleep_mode", 174, 1)
 AP300_ONLY_REGISTERS = {SLEEP_SWITCH}
+# The power-off switch is not a difference between the two: the Elite 100 V2 and
+# the Elite 100 mini carry the same one. The Apex 300 carries it beside the
+# standby switch above because the app lets the owner choose between the two
+# actions when powering the unit off, and nothing on the station says which way
+# that choice is set.
+# What the Elite 100 V2 has that the Apex 300 does not.
+EL100V2_ONLY_REGISTERS = {EL100V2_ONLY_DIFFERENCE}
 
 
 def _layout(device_cls):
@@ -34,7 +42,7 @@ class TestAP300(unittest.TestCase):
         reference = set(_layout(EL100V2))
         ap300 = set(_layout(AP300))
 
-        self.assertEqual(reference - ap300, {EL100V2_ONLY_DIFFERENCE})
+        self.assertEqual(reference - ap300, EL100V2_ONLY_REGISTERS)
         self.assertEqual(ap300 - reference, AP300_ONLY_REGISTERS)
 
     def test_the_sleep_switch_reads_174_and_pulses_2_to_2013(self):
@@ -71,6 +79,33 @@ class TestAP300(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertIsNone(device.build_write_command("ctrl_sleep_mode", value))
 
+    def test_the_shut_down_switch_sends_1_where_the_standby_switch_pulses_2(self):
+        # Both controls write 2013, so what keeps them apart is the word. The
+        # app offers the owner a choice between the two actions when the unit is
+        # powered off and nothing on the station reports which way that choice is
+        # set, so both stay on the profile rather than one control guessing.
+        device = AP300()
+        off = next(f for f in device.fields if f.name == "ctrl_power_off")
+        self.assertIsInstance(off, OneWaySwitchField)
+        self.assertEqual(off.write_address, 2013)
+
+        command = device.build_write_command("ctrl_power_off", True)
+        self.assertEqual((command.address, command.value), (2013, 1))
+        self.assertIsNone(device.build_write_command("ctrl_power_off", False))
+
+        # Adding the switch did not move the standby pulse: it is still the same
+        # 2 whichever way it is asked to go.
+        for state in (True, False):
+            with self.subTest(state=state):
+                pulse = device.build_write_command("ctrl_sleep_mode", state)
+                self.assertEqual((pulse.address, pulse.value), (2013, 2))
+
+        # The shut down has no state of its own, so it reports off whatever the
+        # register answers - including the 2 the standby switch leaves there.
+        for word in (0, 1, 2, 8):
+            with self.subTest(word=word):
+                self.assertIs(off.parse(struct.pack("!H", word)), False)
+
     def test_the_switch_lands_in_the_platform_ha_asks_for(self):
         # Home Assistant builds switches from get_switch_fields() and sensors
         # from get_sensor_fields(), so the standby control has to arrive in the
@@ -81,6 +116,10 @@ class TestAP300(unittest.TestCase):
         self.assertIn("ctrl_sleep_mode", switches)
         self.assertNotIn("ctrl_sleep_mode", sensors)
         self.assertNotIn("standby_state", sensors)
+        # The shut down arrives beside it, and 2013 does not show up as a sensor
+        # next to a switch that can only ever report off.
+        self.assertIn("ctrl_power_off", switches)
+        self.assertNotIn("ctrl_power_off", sensors)
 
     def test_the_flag_word_at_124_is_left_off_the_profile(self):
         # The sweep that found 174 also found 124: 0x0800 awake, 0x2800 in

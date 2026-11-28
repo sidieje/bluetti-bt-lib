@@ -178,6 +178,43 @@ class TestCharger2(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.device.build_write_command(field_name, True)
 
+    def test_charging_voltage(self):
+        # The app's Charging Voltage setting, read back on 28 Nov 2026 with the
+        # app set to 45.0 V and then to 40.0 V.
+        name = FieldName.CHARGING_VOLTAGE.value
+        for hex_value, volts in (("01C2", "45.0"), ("0190", "40.0")):
+            with self.subTest(register_value=hex_value):
+                parsed = self.device.parse(15599, bytes.fromhex(hex_value))
+                self.assertEqual(parsed[name], Decimal(volts))
+
+    def test_charging_power(self):
+        # The app's Charging Power setting, moved from 400 W to 300 W in the app
+        # while the register was watched. 1200 W is what haaarps read there with
+        # a station model preset selected, so the high byte is in use.
+        name = FieldName.CHARGING_POWER.value
+        for hex_value, watts in (("0190", 400), ("012C", 300), ("04B0", 1200)):
+            with self.subTest(register_value=hex_value):
+                parsed = self.device.parse(15620, bytes.fromhex(hex_value))
+                self.assertEqual(parsed[name], watts)
+
+    def test_charging_settings_are_read_only_sensors(self):
+        # The app sets both. Reading them makes them visible in Home Assistant;
+        # writing them changes what the Charger 2 pushes into the station, and
+        # no write has been tried.
+        sensors = [field.name for field in self.device.get_sensor_fields()]
+        switches = [field.name for field in self.device.get_switch_fields()]
+
+        for field_name in (
+            FieldName.CHARGING_VOLTAGE.value,
+            FieldName.CHARGING_POWER.value,
+        ):
+            with self.subTest(field=field_name):
+                self.assertIn(field_name, sensors)
+                self.assertNotIn(field_name, switches)
+                self.assertIsNone(
+                    self.device.build_write_command(field_name, 100)
+                )
+
     def test_reverse_charging_top_up_power(self):
         # The app's Top-up -> Power setting: 100 W, then 150 W (26 Oct 2026).
         name = FieldName.REVERSE_CHARGING_TOP_UP_POWER.value

@@ -125,7 +125,9 @@ class TestWriteConnectionCleanup(unittest.IsolatedAsyncioTestCase):
         """Runs async_write() against fakes and records the event log."""
         events = FakeReader.events
         client = FakeClient(MAC, events)
-        device = SimpleNamespace(requires_read_modify_write=lambda field: needs_reader)
+        device = SimpleNamespace(
+            fields=[], requires_read_modify_write=lambda field: needs_reader
+        )
 
         out = io.StringIO()
         # Recorded before the await: the writer-raise case leaves async_write()

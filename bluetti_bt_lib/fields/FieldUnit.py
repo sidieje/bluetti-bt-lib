@@ -28,6 +28,8 @@ FIELD_UNIT: Dict[FieldName, str] = {
     FieldName.BATTERY_SOC: "%",
     FieldName.BATTERY_SOC_RANGE_END: "%",
     FieldName.BATTERY_SOC_RANGE_START: "%",
+    FieldName.CHARGING_POWER: "W",
+    FieldName.CHARGING_VOLTAGE: "V",
     FieldName.CTRL_ECO_MIN_POWER_AC: "W",
     FieldName.CTRL_ECO_MIN_POWER_DC: "W",
     FieldName.DC_2_OUTPUT_VOLTAGE: "V",

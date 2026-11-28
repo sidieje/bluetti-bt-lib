@@ -24,8 +24,10 @@ from ..fields import (
 #     been worked out.
 #   15596-15599 mirror 15600-15603, so the control word, the 0 and the 50
 #     between it and the charging voltage, and the charging voltage itself
-#     (15599 and 15603, both in 0.1 V) are each answered twice. Only one copy
-#     of each is read.
+#     (15599 and 15603, both in 0.1 V) are each answered twice. Only the
+#     15600-15603 side is asked for: a read starting at 15599 was answered
+#     with nothing on a real unit, even though 15599 answers on its own in a
+#     single-register sweep.
 #   15598/15602 = 50, 15604 = 240, 15605 = 126, 15606 = 300, 15608 = 900.
 #     Patrick762 read these as a 24.0 V system threshold, a 12.6 V starter
 #     battery turn-on, and 300 W / 900 W power limits. Nobody has moved one of
@@ -197,11 +199,14 @@ class CHARGER2(BaseDeviceV2):
     # The settings block is sparse: 15620 is 6 registers from 15626, and 15626
     # is 5 from 15631, so with the default gap of 4 each of the three would
     # cost its own round trip. Every register from 15599 to 15631 answered a
-    # sweep of 15560-15660 on 28 Nov 2026, and this station already answers a
-    # 10-register read at 15531 on every cycle, so what is widened here is the
-    # merge rather than the request size: max_poll_block stays at the default.
-    # The cycle keeps the six requests it had before the two charging settings
-    # were added, one of which is 7 registers wide instead of 1.
+    # single-register sweep of 15560-15660 on 28 Nov 2026, and this station
+    # already answers a 10-register read at 15531 on every cycle, so what is
+    # widened here is the merge rather than the request size: max_poll_block
+    # stays at the default. The cycle keeps the six requests it had before the
+    # two charging settings were added, one of which is 7 registers wide
+    # instead of 1. Answering a single register is not the same as answering a
+    # read that starts at it, though: 15599 is skipped for that reason, see the
+    # note on the field.
     max_poll_gap = 6
 
     def __init__(self):
@@ -258,11 +263,12 @@ class CHARGER2(BaseDeviceV2):
                 # 40.0 V read back 0x01C2 (450) and 0x0190 (400). Register
                 # 15603 is a mirror of it, both holding the same 0.1 V figure
                 # (haaarps read 560 = 56.0 V at 15603, and the 28 Nov 2026 dump
-                # has the two words agreeing), so either one answers and only
-                # one is asked for. 15599 is the cheaper of the pair: it sits
-                # next to the 15600 control word, so the two share a read 2
-                # registers wide, where 15603 would stretch that read to 4.
-                DecimalField(FieldName.CHARGING_VOLTAGE, 15599, 1),
+                # has the two words agreeing). The mirror is the copy that gets
+                # polled: asking for 15599, alone or together with 15600, was
+                # answered with nothing on a real unit, and the dead read took
+                # the control word at 15600 down with it. Asking here instead
+                # shares the read of that control word at no extra cost.
+                DecimalField(FieldName.CHARGING_VOLTAGE, 15603, 1),
                 # Charging Power, in W: the app set to 400 W and then to 300 W
                 # moved 15620 from 0x0190 to 0x012C, so the word is the watt
                 # count itself, big-endian, with no scaling, and the high byte

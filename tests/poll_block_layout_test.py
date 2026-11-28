@@ -32,10 +32,11 @@ WIDENED = {
     ],
     "EL100V2": [(102, 3), (140, 7), (1314, 2), (1431, 1), (2005, 16), (2021, 3), (2067, 1)],
     # The Charger 2 widens the gap only, not the request size: its settings
-    # registers sit 5-6 apart, and every one of 15599-15631 answered a sweep of
-    # 15560-15660 on 28 Nov 2026, on a station that already answers a
-    # 10-register read at 15531 every cycle. See the note on the profile.
-    "CHARGER2": [(15531, 10), (15542, 5), (15584, 1), (15599, 2), (15620, 7), (15631, 1)],
+    # registers sit 5-6 apart, and every one of 15599-15631 answered a
+    # single-register sweep of 15560-15660 on 28 Nov 2026, on a station that
+    # already answers a 10-register read at 15531 every cycle. See the note on
+    # the profile.
+    "CHARGER2": [(15531, 10), (15542, 5), (15584, 1), (15600, 4), (15620, 7), (15631, 1)],
 }
 
 # The same profiles with the pack-count register left out, which is what a

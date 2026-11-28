@@ -180,12 +180,27 @@ class TestCharger2(unittest.TestCase):
 
     def test_charging_voltage(self):
         # The app's Charging Voltage setting, read back on 28 Nov 2026 with the
-        # app set to 45.0 V and then to 40.0 V.
+        # app set to 45.0 V and then to 40.0 V. Register 15603 mirrors 15599.
         name = FieldName.CHARGING_VOLTAGE.value
         for hex_value, volts in (("01C2", "45.0"), ("0190", "40.0")):
             with self.subTest(register_value=hex_value):
-                parsed = self.device.parse(15599, bytes.fromhex(hex_value))
+                parsed = self.device.parse(15603, bytes.fromhex(hex_value))
                 self.assertEqual(parsed[name], Decimal(volts))
+
+    def test_charging_voltage_is_not_read_from_15599(self):
+        # A read starting at 15599 is answered with nothing on a real unit, and
+        # a dead read takes every field merged into it down with it, so the
+        # control word at 15600 has to stay in a read that starts at 15600.
+        blocks = [
+            (r.starting_address, r.quantity)
+            for r in self.device.get_polling_registers()
+        ]
+
+        self.assertNotIn(15599, [start for start, _ in blocks])
+        control = [b for b in blocks if b[0] <= 15600 < b[0] + b[1]]
+        self.assertEqual(len(control), 1)
+        self.assertEqual(control[0][0], 15600)
+        self.assertIn(15603, range(control[0][0], control[0][0] + control[0][1]))
 
     def test_charging_power(self):
         # The app's Charging Power setting, moved from 400 W to 300 W in the app

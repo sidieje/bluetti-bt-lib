@@ -183,7 +183,9 @@ to 300 W moved the register from 0x0190 to 0x012C — and both are read only,
 because they decide how hard the station is charged and the app already sets
 them. They were added without lengthening the poll: the profile merges its
 settings registers a little wider (see `max_poll_gap` on the profile), so the
-cycle still asks for six blocks.
+cycle still asks for six blocks. `charging_voltage` reads the 15603 copy of the
+pair rather than 15599, because a read starting at 15599 is answered with
+nothing on real hardware and would take the control word at 15600 down with it.
 
 ## Installation
 

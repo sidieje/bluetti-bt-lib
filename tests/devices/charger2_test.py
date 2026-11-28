@@ -12,7 +12,12 @@ from bluetti_bt_lib.devices.charger2 import (
     Charger2SystemSwitchField,
 )
 from bluetti_bt_lib.enums import ReverseChargingMode
-from bluetti_bt_lib.fields import FieldName, SignedDecimalField
+from bluetti_bt_lib.fields import (
+    DecimalField,
+    FieldName,
+    SignedDecimalField,
+    UIntField,
+)
 
 
 class TestCharger2(unittest.TestCase):
@@ -29,6 +34,9 @@ class TestCharger2(unittest.TestCase):
 
     def joined(self, logs) -> str:
         return "\n".join(r.getMessage() for r in logs.records)
+
+    def _field(self, field_name: str):
+        return next(f for f in self.device.fields if f.name == field_name)
 
     def test_all_four_register_states(self):
         expected = {
@@ -177,6 +185,56 @@ class TestCharger2(unittest.TestCase):
             with self.subTest(field=field_name):
                 with self.assertRaises(ValueError):
                     self.device.build_write_command(field_name, True)
+
+    def test_charging_voltage_is_a_scale_1_voltage(self):
+        # 15603 holds tenths of a volt, so the field has to be a scale-1
+        # DecimalField for Home Assistant to show 45.0 V rather than 450.
+        field = self._field(FieldName.CHARGING_VOLTAGE.value)
+
+        self.assertIsInstance(field, DecimalField)
+        self.assertEqual(field.scale, 1)
+        self.assertEqual(field.address, 15603)
+
+    def test_charging_power_is_a_plain_watt_count(self):
+        # 15620 holds the watt count itself, high byte included, so it needs no
+        # scaling and no sign: an unsigned integer is what Home Assistant wants.
+        field = self._field(FieldName.CHARGING_POWER.value)
+
+        self.assertIsInstance(field, UIntField)
+        self.assertEqual(field.address, 15620)
+
+    def test_charging_voltage_is_not_read_from_15599(self):
+        # A read starting at 15599 is answered with nothing on a real unit, and
+        # a dead read takes every field merged into it down with it, so the
+        # control word at 15600 has to stay in a read that starts at 15600.
+        blocks = [
+            (r.starting_address, r.quantity)
+            for r in self.device.get_polling_registers()
+        ]
+
+        self.assertNotIn(15599, [start for start, _ in blocks])
+        control = [b for b in blocks if b[0] <= 15600 < b[0] + b[1]]
+        self.assertEqual(len(control), 1)
+        self.assertEqual(control[0][0], 15600)
+        self.assertIn(15603, range(control[0][0], control[0][0] + control[0][1]))
+
+    def test_charging_settings_are_read_only_sensors(self):
+        # The app sets both. Reading them makes them visible in Home Assistant;
+        # writing them changes what the Charger 2 pushes into the station, and
+        # no write has been tried.
+        sensors = [field.name for field in self.device.get_sensor_fields()]
+        switches = [field.name for field in self.device.get_switch_fields()]
+
+        for field_name in (
+            FieldName.CHARGING_VOLTAGE.value,
+            FieldName.CHARGING_POWER.value,
+        ):
+            with self.subTest(field=field_name):
+                self.assertIn(field_name, sensors)
+                self.assertNotIn(field_name, switches)
+                self.assertIsNone(
+                    self.device.build_write_command(field_name, 100)
+                )
 
     def test_reverse_charging_top_up_power(self):
         # The app's Top-up -> Power setting: 100 W, then 150 W (26 Oct 2026).

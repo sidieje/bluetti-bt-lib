@@ -31,6 +31,12 @@ WIDENED = {
         (2067, 1),
     ],
     "EL100V2": [(102, 3), (140, 7), (1314, 2), (1431, 1), (2005, 16), (2021, 3), (2067, 1)],
+    # The Charger 2 widens the gap only, not the request size: its settings
+    # registers sit 5-6 apart, and every one of 15599-15631 answered a
+    # single-register sweep of 15560-15660 on 28 Nov 2026, on a station that
+    # already answers a 10-register read at 15531 every cycle. See the note on
+    # the profile.
+    "CHARGER2": [(15531, 10), (15542, 5), (15584, 1), (15600, 4), (15620, 7), (15631, 1)],
 }
 
 # The same profiles with the pack-count register left out, which is what a
@@ -52,8 +58,16 @@ class TestPollBlockLayout(unittest.TestCase):
         for name, expected in WIDENED.items():
             with self.subTest(profile=name):
                 device = DEVICES[name]()
-                self.assertLess(MAX_POLL_BLOCK, device.max_poll_block)
-                self.assertLess(MAX_POLL_GAP, device.max_poll_gap)
+                # A profile may widen either limit on its own. CHARGER2 widens
+                # only the gap, so the check is that something is wider, not
+                # that both are.
+                self.assertGreaterEqual(device.max_poll_block, MAX_POLL_BLOCK)
+                self.assertGreaterEqual(device.max_poll_gap, MAX_POLL_GAP)
+                self.assertTrue(
+                    device.max_poll_block > MAX_POLL_BLOCK
+                    or device.max_poll_gap > MAX_POLL_GAP,
+                    f"{name} is listed as widened but keeps both default limits",
+                )
                 self.assertEqual(_layout(device.get_polling_registers()), expected)
 
     def test_widening_covers_every_polling_field(self):

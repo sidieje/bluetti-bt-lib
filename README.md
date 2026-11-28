@@ -176,6 +176,16 @@ pulse mode with reverse charging off has never been read from a station
 either. They are named `ctrl_*` regardless, so the entity names do not change
 when the write side lands.
 
+The Charger 2 also reports the two charging settings the app owns:
+`charging_voltage` (register 15603, held in tenths of a volt) and
+`charging_power` (15620, in W). Both follow the app, and both are read only,
+because they decide how hard the station is charged and the app already sets
+them. They were added without lengthening the poll: the profile merges its
+settings registers a little wider (see `max_poll_gap` on the profile), so the
+cycle still asks for six blocks. `charging_voltage` reads the 15603 copy of the
+pair rather than 15599, because a read starting at 15599 is answered with
+nothing on real hardware and would take the control word at 15600 down with it.
+
 ## Installation
 
 ```bash

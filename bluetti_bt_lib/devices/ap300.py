@@ -8,6 +8,7 @@ from ..fields import (
     SelectField,
     SwitchField,
     PulseSwitchField,
+    OneWaySwitchField,
     DecimalField,
     VersionField,
     SwapStringField,
@@ -89,10 +90,36 @@ class AP300(BaseDeviceV2):
                 # read-back, so the switch is left off this profile.
                 SwitchField(FieldName.CTRL_AC, 2011),
                 SwitchField(FieldName.CTRL_DC, 2012),
-                # 2013 is the register the standby switch above pulses. It is
-                # still read, inside the 2005+16 block the profile asks for
-                # anyway, but no field reports it: it answers 0 whichever state
-                # the station is in, so there is nothing there to show.
+                # 2013 is the register the standby switch above pulses, and the
+                # shut-down switch below writes. It is read inside the 2005+16
+                # block the profile asks for anyway, but the word it answers
+                # says nothing: it reads 0 whichever state the station is in, so
+                # the switch below reports off rather than the register.
+                #
+                # The Apex 300 does have standby, so it keeps the pulse switch
+                # above as well as this one. The app offers the owner a choice
+                # between the two: a Sleep mode setting whose description reads
+                # "When enabled, choose Sleep mode or Shut Down when powering off
+                # the unit. Sleep mode allows remote power-on via the app".
+                #
+                # Nothing on the station reports which way that setting is set,
+                # so the two actions stay two switches rather than one control
+                # with three positions - a switch that had to know the owner's
+                # app setting before it meant anything would be worse than two
+                # that each mean one thing. The words split the same way: the
+                # standby switch pulses 2, this one sends 1.
+                #
+                # With Sleep mode enabled, the standby switch moves the station
+                # in and out of standby and this one shuts it down. With it
+                # disabled, the standby pulse is ignored and this switch still
+                # turns the unit off.
+                #
+                # 1 is the word confirmed on an Elite 100 V2 at this register,
+                # where there is no standby for it to be confused with. On the
+                # Apex 300 it follows from the app's own wording rather than from
+                # a sweep, so this is the one control here that has not been
+                # measured on the model it ships on.
+                OneWaySwitchField(FieldName.CTRL_POWER_OFF, 2013, action_value=1),
                 SwitchField(FieldName.CTRL_ECO_DC, 2014),
                 SelectField(FieldName.CTRL_ECO_TIME_MODE_DC, 2015, EcoMode),
                 # The app lets the owner set the DC eco auto-off threshold.

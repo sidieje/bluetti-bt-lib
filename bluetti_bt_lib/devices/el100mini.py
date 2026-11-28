@@ -7,6 +7,7 @@ from ..fields import (
     NumberField,
     SelectField,
     SwitchField,
+    OneWaySwitchField,
     DecimalField,
     VersionField,
     SwapStringField,
@@ -36,6 +37,20 @@ class EL100mini(BaseDeviceV2):
                 SwitchField(FieldName.CTRL_GRID_CHARGE_ON, 2008),
                 SwitchField(FieldName.CTRL_AC, 2011),
                 SwitchField(FieldName.CTRL_DC, 2012),
+                # Power off. Like the Elite 100 V2, the Elite 100 mini has no
+                # standby, so 2013 - the word the Elite V2 sleep control pulses
+                # - only shuts the station down here, and the only way back on
+                # is the front panel. That makes it a one-way switch rather than
+                # a pulse: it reports off, turning it off sends nothing, and
+                # turning it on sends the word without waiting to read a state
+                # back. See OneWaySwitchField.
+                #
+                # The word is the 1 confirmed on an Elite 100 V2. The control is
+                # the same on this model, so it was not swept separately.
+                #
+                # 2013 sits inside the 2005-2014 block the profile already
+                # reads, so the switch costs no request of its own.
+                OneWaySwitchField(FieldName.CTRL_POWER_OFF, 2013, action_value=1),
                 SwitchField(FieldName.CTRL_ECO_DC, 2014),
                 SelectField(FieldName.CTRL_ECO_TIME_MODE_DC, 2015, EcoMode),
                 # Same eco thresholds as the other Elite portables: 5-20 W DC,

@@ -22,9 +22,10 @@ EL200V2_ONLY_DIFFERENCE = ("ctrl_sleep_mode", 174, 1)
 # rather than offering a dropdown that could write the wrong mode to a UPS.
 EL30V2_ONLY_DIFFERENCE = ("ctrl_ups_mode", 2005, 1)
 # The power-off switch is the Elite 100 V2's own addition to the map. Register
-# 2013 is the word the Elite V2 sleep control pulses, and this is the one
-# portable with no standby for that word to serve, so there it only shuts the
-# station down. The rest of the unified portables keep the map without it.
+# 2013 is the word the Elite V2 sleep control pulses, and this model has no
+# standby for that word to serve, so there it only shuts the station down. The
+# Elite 100 mini and the Apex 300 carry the switch too, but neither is in this
+# comparison, so the unified portables here keep the map without it.
 EL100V2_ONLY_DIFFERENCE = ("ctrl_power_off", 2013, 1)
 
 

@@ -127,9 +127,10 @@ reports off, because a station still answering has not been switched off and
 one that has is no longer answering; turning it off sends nothing, since no word
 on 2013 means "stay on"; and turning it on sends the word without waiting to
 read a state back, because the read-back would find the link down and report a
-power off that had worked as a write that had not landed. The word is the 2 the
-Apex 300 answers with, carried over from the Elite 200 V2 profile, and has not
-been confirmed on an Elite 100 V2 yet.
+power off that had worked as a write that had not landed. The word is 1,
+confirmed on an Elite 100 V2; the 2 the Apex 300 answers with is taken at 2013
+on this model - no refusal, no response timeout - and does nothing, which is
+what a standby command looks like where there is no standby to enter.
 
 The eco auto-off thresholds (registers 2016 and 2019) are readable on most
 Elite portables, but they are only writable where an owner has confirmed the

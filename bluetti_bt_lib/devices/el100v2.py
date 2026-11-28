@@ -68,10 +68,12 @@ class EL100V2(BaseDeviceV2):
                 # 2013 sits inside the 2005-2020 block the profile already
                 # reads, so the switch costs no request of its own.
                 #
-                # The word is the 2 the Apex 300 answers with, carried over
-                # from the Elite 200 V2 profile; it has not been confirmed on an
-                # Elite 100 V2.
-                OneWaySwitchField(FieldName.CTRL_POWER_OFF, 2013, action_value=2),
+                # The word is 1, confirmed on an Elite 100 V2: an owner sent it
+                # and the station shut down. The 2 the Apex 300 answers with is
+                # taken at 2013 on this model - no refusal, no response timeout
+                # - and does nothing, which is what a standby command looks
+                # like on a model with no standby to enter.
+                OneWaySwitchField(FieldName.CTRL_POWER_OFF, 2013, action_value=1),
                 SwitchField(FieldName.CTRL_ECO_DC, 2014),
                 SelectField(FieldName.CTRL_ECO_TIME_MODE_DC, 2015, EcoMode),
                 # The app lets the owner set the DC eco auto-off threshold.

@@ -87,21 +87,21 @@ class TestOneWayWord(unittest.IsolatedAsyncioTestCase):
         # The caller asked for "on" without naming a word, so the request that
         # reaches the writer is still a bool and the word came from the profile.
         self.assertEqual([("ctrl_power_off", True)], writers[0].writes)
-        self.assertIn("Writing 2 to register 2013", output)
+        self.assertIn("Writing 1 to register 2013", output)
 
     async def test_value_overrides_the_word_for_a_sweep(self):
-        output, writers, device = await self.run_write("ctrl_power_off", 1)
+        output, writers, device = await self.run_write("ctrl_power_off", 4)
 
-        self.assertIn("Writing 1 to register 2013", output)
+        self.assertIn("Writing 4 to register 2013", output)
         self.assertEqual([("ctrl_power_off", True)], writers[0].writes)
-        self.assertEqual(1, power_off_field(device).action_value)
+        self.assertEqual(4, power_off_field(device).action_value)
 
     async def test_override_does_not_outlive_the_run(self):
         # The device is built per run, so sweeping words here cannot leave a
         # different word behind for the next caller.
-        _, _, device = await self.run_write("ctrl_power_off", 1)
-        self.assertEqual(1, power_off_field(device).action_value)
-        self.assertEqual(2, power_off_field(EL100V2()).action_value)
+        _, _, device = await self.run_write("ctrl_power_off", 4)
+        self.assertEqual(4, power_off_field(device).action_value)
+        self.assertEqual(1, power_off_field(EL100V2()).action_value)
 
     async def test_off_asks_for_nothing_and_prints_no_word(self):
         output, writers, _ = await self.run_write("ctrl_power_off", False)

@@ -4,7 +4,7 @@ from . import FieldName, SwitchField
 class OneWaySwitchField(SwitchField):
     """A switch that fires an action the station cannot be talked back out of.
 
-    The Elite 100 V2's power off is why this exists. Writing 2 to 2013 shuts the
+    The Elite 100 V2's power off is why this exists. Writing 1 to 2013 shuts the
     station down, and that is all 2013 will do for it: unlike the Apex 300, this
     model has no standby, so nothing is left listening for a wake command, and
     the only way back on is the owner pressing the front panel.

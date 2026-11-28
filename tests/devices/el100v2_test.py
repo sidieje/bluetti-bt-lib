@@ -76,7 +76,9 @@ class TestEL100V2(unittest.TestCase):
         self.assertIs(off.parse(b"\x00\x00"), False)
 
         command = self.device.build_write_command("ctrl_power_off", True)
-        self.assertEqual((command.address, command.value), (2013, 2))
+        # 1 is the word an owner confirmed on an Elite 100 V2; the 2 the Apex
+        # 300 answers with is taken at 2013 on this model and does nothing.
+        self.assertEqual((command.address, command.value), (2013, 1))
 
     def test_power_off_off_builds_no_command(self):
         # Turning it off asks for the state the switch is always in, and no word

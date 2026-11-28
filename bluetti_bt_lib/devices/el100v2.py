@@ -7,6 +7,7 @@ from ..fields import (
     NumberField,
     SelectField,
     SwitchField,
+    OneWaySwitchField,
     DecimalField,
     VersionField,
     SwapStringField,
@@ -45,6 +46,32 @@ class EL100V2(BaseDeviceV2):
                 SwitchField(FieldName.CTRL_GRID_CHARGE_ON, 2008),
                 SwitchField(FieldName.CTRL_AC, 2011),
                 SwitchField(FieldName.CTRL_DC, 2012),
+                # Power off. 2013 is the register the Elite V2 portables' sleep
+                # control pulses, and the Elite 100 V2 shares it - but this
+                # model has no standby, so the only thing the word does here is
+                # shut the station down.
+                #
+                # That is why it is a one-way switch rather than the
+                # PulseSwitchField the Apex 300 and Elite 200 V2 profiles carry.
+                # A pulse assumes the same word moves the state either way and
+                # that the state afterwards can be read back to confirm the
+                # move. Neither holds when the state afterwards is a station
+                # that has stopped answering and the only way back on is
+                # someone pressing the front panel: the read-backs would report
+                # a power off that had worked as a write that had not landed.
+                #
+                # So the switch reports off, which is the only state a station
+                # this is still talking to can be in, and turning it off sends
+                # nothing. Turning it on sends the word and is confirmed by the
+                # station having taken it.
+                #
+                # 2013 sits inside the 2005-2020 block the profile already
+                # reads, so the switch costs no request of its own.
+                #
+                # The word is the 2 the Apex 300 answers with, carried over
+                # from the Elite 200 V2 profile; it has not been confirmed on an
+                # Elite 100 V2.
+                OneWaySwitchField(FieldName.CTRL_POWER_OFF, 2013, action_value=2),
                 SwitchField(FieldName.CTRL_ECO_DC, 2014),
                 SelectField(FieldName.CTRL_ECO_TIME_MODE_DC, 2015, EcoMode),
                 # The app lets the owner set the DC eco auto-off threshold.

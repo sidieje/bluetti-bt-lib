@@ -21,6 +21,7 @@ from bluetti_bt_lib.devices.ac180 import AC180
 from bluetti_bt_lib.fields import (
     FieldName,
     NumberField,
+    OneWaySwitchField,
     PulseSwitchField,
     SelectField,
     SwitchField,
@@ -453,6 +454,132 @@ class TestPulseSwitchWrite(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual([(2013, 2)], self.pulses)
         self.assertTrue(result)
+
+
+class TestOneWaySwitchWrite(unittest.IsolatedAsyncioTestCase):
+    """A one-way switch leaves the station behind it.
+
+    The Elite 100 V2's power off shuts the station down with nothing left
+    listening, so there is no state to read back afterwards and no word that
+    turns it back on.
+    """
+
+    async def asyncSetUp(self):
+        self.client = ClientMockNoEncryption()
+        self.original_write = self.client.write_gatt_char
+        self.device = BluettiDevice(
+            fields=[
+                OneWaySwitchField(FieldName.CTRL_POWER_OFF, 2013, action_value=2)
+            ]
+        )
+        self.lock = asyncio.Lock()
+        self.reader = DeviceReader(
+            mac=self.client.address,
+            bluetti_device=self.device,
+            future_builder_method=asyncio.get_running_loop().create_future,
+            config=DeviceReaderConfig(timeout=10),
+            lock=self.lock,
+            ble_client=self.client,
+        )
+        self.writer = DeviceWriter(
+            self.client,
+            self.device,
+            DeviceWriterConfig(timeout=10),
+            self.lock,
+            reader=self.reader,
+        )
+
+        self.writes: list[tuple[int, int]] = []
+        self.reads = 0
+        self.client.add_r_int(2013, 0)
+
+        async def watch(char_specifier, data, response=None):
+            command = bytes(data)
+            if len(command) >= 4 and command[1] == 6:
+                self.writes.append(struct.unpack_from("!HH", command, 2))
+                # The station has shut down; nothing answers from here on.
+                return
+            if len(command) >= 4 and command[1] == 3:
+                self.reads += 1
+            await self.original_write(char_specifier, data, response)
+
+        self.client.write_gatt_char = watch
+
+    async def asyncTearDown(self):
+        await self.reader.disconnect()
+
+    async def test_turning_it_on_sends_the_word_and_asks_for_nothing_back(self):
+        # A read-back would find the link down or answer from before the write,
+        # and either way a power off that had worked would be reported as a
+        # write that had not landed.
+        result = await self.writer.write_verified(
+            FieldName.CTRL_POWER_OFF.value, True
+        )
+
+        self.assertEqual([(2013, 2)], self.writes)
+        self.assertEqual(0, self.reads)
+        self.assertTrue(result.write_succeeded)
+        self.assertTrue(result.readback_succeeded)
+        self.assertTrue(result.verified)
+        self.assertEqual(
+            {FieldName.CTRL_POWER_OFF.value: False},
+            result.values,
+        )
+
+    async def test_turning_it_off_sends_nothing(self):
+        # The switch is always off and no word on 2013 means "stay on". Home
+        # Assistant re-issues a switch call, so this is the common case rather
+        # than a corner of it, and it must not land on the rejection path.
+        result = await self.writer.write_verified(
+            FieldName.CTRL_POWER_OFF.value, False
+        )
+
+        self.assertEqual([], self.writes)
+        self.assertEqual(0, self.reads)
+        self.assertTrue(result.write_succeeded)
+        self.assertTrue(result.verified)
+        self.assertEqual(
+            {FieldName.CTRL_POWER_OFF.value: False},
+            result.values,
+        )
+
+    async def test_a_plain_write_off_sends_nothing_either(self):
+        self.assertTrue(
+            await self.writer.write(FieldName.CTRL_POWER_OFF.value, False)
+        )
+        self.assertEqual([], self.writes)
+
+    async def test_a_plain_write_on_sends_the_word(self):
+        self.assertTrue(
+            await self.writer.write(FieldName.CTRL_POWER_OFF.value, True)
+        )
+        self.assertEqual([(2013, 2)], self.writes)
+
+    async def test_a_writer_without_a_reader_can_still_switch_off(self):
+        # Nothing is read before or after a one-way switch, so the control does
+        # not depend on a consumer that happens to have a reader to hand.
+        writer = DeviceWriter(
+            self.client,
+            self.device,
+            DeviceWriterConfig(timeout=10),
+            self.lock,
+        )
+
+        self.assertTrue(await writer.write(FieldName.CTRL_POWER_OFF.value, True))
+        self.assertEqual([(2013, 2)], self.writes)
+
+    async def test_a_direction_that_is_not_a_bool_is_rejected(self):
+        # Falling through to truthiness would send the station off for "off".
+        with self.assertLogs(
+            "bluetti_bt_lib.bluetooth.device_writer", level="ERROR"
+        ):
+            result = await self.writer.write_verified(
+                FieldName.CTRL_POWER_OFF.value, "on"
+            )
+
+        self.assertEqual([], self.writes)
+        self.assertFalse(result.write_succeeded)
+        self.assertFalse(result.verified)
 
 
 class TestSlowStationIsReRead(unittest.IsolatedAsyncioTestCase):

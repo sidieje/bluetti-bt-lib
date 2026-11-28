@@ -2,7 +2,7 @@ import unittest
 
 from bluetti_bt_lib.devices.el100v2 import EL100V2
 from bluetti_bt_lib.enums import WorkingModeV2
-from bluetti_bt_lib.fields import SelectField, SwitchField
+from bluetti_bt_lib.fields import OneWaySwitchField, SelectField, SwitchField
 
 # Selects the device is slow to reflect back after a write.
 SLOW_SELECTS = (
@@ -63,6 +63,41 @@ class TestEL100V2(unittest.TestCase):
         # voltage changed. The real AC output is 1431.
         self.assertEqual(self._field("ac_output_voltage").address, 1431)
         self.assertFalse(any(f.address == 1511 for f in self.device.fields))
+
+    def test_power_off_is_a_one_way_switch_on_2013(self):
+        # 2013 is the register the Elite V2 sleep control pulses, and this model
+        # has no standby, so the only thing the word does here is shut the
+        # station down: there is no state to read back and no word that turns it
+        # back on.
+        off = self._field("ctrl_power_off")
+        self.assertIsInstance(off, OneWaySwitchField)
+        self.assertEqual(off.address, 2013)
+        self.assertTrue(off.is_writeable())
+        self.assertIs(off.parse(b"\x00\x00"), False)
+
+        command = self.device.build_write_command("ctrl_power_off", True)
+        self.assertEqual((command.address, command.value), (2013, 2))
+
+    def test_power_off_off_builds_no_command(self):
+        # Turning it off asks for the state the switch is always in, and no word
+        # on 2013 means "stay on". DeviceWriter answers the request without one.
+        self.assertIsNone(self.device.build_write_command("ctrl_power_off", False))
+
+    def test_power_off_rejects_a_direction_that_is_not_a_bool(self):
+        for value in (1, 2, "on", None):
+            with self.subTest(value=value):
+                self.assertIsNone(
+                    self.device.build_write_command("ctrl_power_off", value)
+                )
+
+    def test_power_off_costs_no_read_request(self):
+        # 2013 already sits inside the 2005-2020 block the profile asks for, so
+        # the switch adds no round trip to the poll cycle.
+        blocks = [
+            (b.starting_address, b.quantity) for b in self.device.polling_registers
+        ]
+        self.assertIn((2005, 16), blocks)
+        self.assertEqual(7, len(blocks))
 
     def test_selects_take_the_default_verification_window(self):
         for name in SLOW_SELECTS:

@@ -14,7 +14,12 @@ from .encryption import AES_BLOCK_SIZE, BluettiEncryption, Message, MessageType
 from .bleak_errors import describe_bleak_error
 from ..const import NOTIFY_UUID, WRITE_UUID
 from ..base_devices import BluettiDevice
-from ..fields import EnumField, PulseSwitchField, SharedRegisterControlField
+from ..fields import (
+    EnumField,
+    OneWaySwitchField,
+    PulseSwitchField,
+    SharedRegisterControlField,
+)
 from ..utils.privacy import mac_loggable
 from .device_reader import DeviceReader, HANDSHAKE_TIMEOUT_SECONDS
 from ..registers import ReadableRegisters, WriteableRegister
@@ -528,7 +533,32 @@ class DeviceWriter:
         # A pulse control has to be checked against the state before it is sent;
         # see the skip inside the lock below.
         pulse = field_obj if isinstance(field_obj, PulseSwitchField) else None
+        # A one-way switch is checked neither against a state before it is sent
+        # nor by a read-back after it: see the no-op below and the short
+        # circuit that follows the write.
+        one_way = field_obj if isinstance(field_obj, OneWaySwitchField) else None
         device_label = type(self.bluetti_device).__name__
+
+        if one_way is not None and value is False:
+            # Asking to turn it off asks for the state the switch is always in,
+            # and no word on that register means "stay on". Answering the
+            # request without a command keeps a consumer that re-issues the
+            # call - Home Assistant does, and it may also reset an optimistic
+            # switch here - off the error path.
+            self.logger.debug(
+                "%s is a one-way switch already reporting off: nothing to send",
+                field,
+            )
+            return (
+                WriteVerificationResult(
+                    write_succeeded=True,
+                    readback_succeeded=True,
+                    values={field: False},
+                    verified=True,
+                )
+                if verify
+                else True
+            )
 
         if is_shared_control:
             if not isinstance(value, bool):
@@ -766,6 +796,29 @@ class DeviceWriter:
 
                     if not write_succeeded:
                         return WriteVerificationResult(False, False)
+
+                    if one_way is not None:
+                        # The action is the station going away, so there is no
+                        # state left to read back and no window worth spending
+                        # looking for one: the read-backs would either find the
+                        # link down or answer from before the write, and either
+                        # way the caller would be told a power off had not
+                        # landed. The station taking the command is the most
+                        # this can confirm, and the field reports off whatever
+                        # happens, so the values the caller gets back are the
+                        # state the switch is in rather than a register read.
+                        self.logger.debug(
+                            "Write of %s=%r was accepted; the switch reports "
+                            "off and there is no state left to read back",
+                            field,
+                            value,
+                        )
+                        return WriteVerificationResult(
+                            write_succeeded=True,
+                            readback_succeeded=True,
+                            values={field: False},
+                            verified=True,
+                        )
 
                     # The station needs a moment to reflect a control write in
                     # its own register, and how long that takes varies. Spend

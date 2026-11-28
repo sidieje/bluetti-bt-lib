@@ -16,6 +16,13 @@ EL100V2_ONLY_DIFFERENCE = (GRID_CHARGE_SWITCH, 2008, 1)
 # switch in its app, so the Apex 300 is the unit that could be asked.
 SLEEP_SWITCH = ("ctrl_sleep_mode", 174, 1)
 AP300_ONLY_REGISTERS = {SLEEP_SWITCH}
+# The power-off switch is the Elite 100 V2's own addition. 2013 is the word the
+# Elite V2 sleep control pulses, and the Elite 100 V2 is the one portable with no
+# standby for that word to serve instead, so on it the register only shuts the
+# station down. The Apex 300 has standby, so it keeps the sleep switch above and
+# no power-off switch.
+POWER_OFF_SWITCH = ("ctrl_power_off", 2013, 1)
+EL100V2_ONLY_REGISTERS = {EL100V2_ONLY_DIFFERENCE, POWER_OFF_SWITCH}
 
 
 def _layout(device_cls):
@@ -34,7 +41,7 @@ class TestAP300(unittest.TestCase):
         reference = set(_layout(EL100V2))
         ap300 = set(_layout(AP300))
 
-        self.assertEqual(reference - ap300, {EL100V2_ONLY_DIFFERENCE})
+        self.assertEqual(reference - ap300, EL100V2_ONLY_REGISTERS)
         self.assertEqual(ap300 - reference, AP300_ONLY_REGISTERS)
 
     def test_the_sleep_switch_reads_174_and_pulses_2_to_2013(self):

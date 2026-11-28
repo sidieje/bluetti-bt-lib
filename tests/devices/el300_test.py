@@ -21,6 +21,11 @@ EL200V2_ONLY_DIFFERENCE = ("ctrl_sleep_mode", 174, 1)
 # control) while the app showed Standard, so that profile leaves it out
 # rather than offering a dropdown that could write the wrong mode to a UPS.
 EL30V2_ONLY_DIFFERENCE = ("ctrl_ups_mode", 2005, 1)
+# The power-off switch is the Elite 100 V2's own addition to the map. Register
+# 2013 is the word the Elite V2 sleep control pulses, and this is the one
+# portable with no standby for that word to serve, so there it only shuts the
+# station down. The rest of the unified portables keep the map without it.
+EL100V2_ONLY_DIFFERENCE = ("ctrl_power_off", 2013, 1)
 
 
 def _layout(device_cls):
@@ -33,21 +38,24 @@ class TestEL300(unittest.TestCase):
         self.assertIsInstance(build_device("EL30012345678"), EL300)
 
     def test_layout_matches_the_other_unified_portables(self):
-        reference = _layout(EL100V2)
+        # The unified map is these layouts minus the two switches the Elite 100
+        # V2 and the Elite 200 V2 each add on their own; see the constants.
+        own_additions = {EL100V2_ONLY_DIFFERENCE, EL200V2_ONLY_DIFFERENCE}
+        reference = [f for f in _layout(EL100V2) if f not in own_additions]
         for device_cls in UNIFIED_LAYOUT_DEVICES:
             with self.subTest(device=device_cls.__name__):
-                layout = _layout(device_cls)
-                if device_cls is EL200V2:
-                    # Drop the recorded standby switch; everything else in the
-                    # map stays unified, in the same order.
-                    layout = [f for f in layout if f != EL200V2_ONLY_DIFFERENCE]
+                # Everything else in the map stays unified, in the same order.
+                layout = [f for f in _layout(device_cls) if f not in own_additions]
                 self.assertEqual(layout, reference)
 
     def test_el30v2_differs_only_by_the_working_mode(self):
         reference = set(_layout(EL100V2))
         el30v2 = set(_layout(EL30V2))
 
-        self.assertEqual(reference - el30v2, {EL30V2_ONLY_DIFFERENCE})
+        self.assertEqual(
+            reference - el30v2,
+            {EL30V2_ONLY_DIFFERENCE, EL100V2_ONLY_DIFFERENCE},
+        )
         self.assertEqual(el30v2 - reference, set())
 
     def test_soc_range_and_ups_mode_use_the_v2_registers(self):

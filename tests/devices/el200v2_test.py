@@ -16,18 +16,26 @@ def _field_signature(device):
 # control was traced here first, but the state word was only ever measured on an
 # Apex 300, so the other portables keep the map without it.
 STANDBY_SWITCH = ("ctrl_sleep_mode", 174)
+# The power-off switch is the Elite 100 V2's own addition to the Elite V2 map:
+# 2013 is the word the sleep control pulses, and that model has no standby for
+# it to serve, so there the register only shuts the station down. The Elite 200
+# V2 has the standby switch above instead.
+EL100V2_ONLY_SWITCH = ("ctrl_power_off", 2013)
 
 
 class TestEL200V2(unittest.TestCase):
     def setUp(self):
         self.device = EL200V2()
 
-    def test_it_is_a_clone_of_the_el100v2_profile_apart_from_the_switch(self):
+    def test_it_is_a_clone_of_the_el100v2_profile_apart_from_the_switches(self):
         # The EL200V2 shares the Elite V2 register map, so the profiles are
-        # expected to stay identical apart from the class name and the standby
-        # switch.
+        # expected to stay identical apart from the class name, the standby
+        # switch this one adds, and the power-off switch the Elite 100 V2 adds.
         mine = [f for f in _field_signature(self.device) if f != STANDBY_SWITCH]
-        self.assertEqual(mine, _field_signature(EL100V2()))
+        theirs = [
+            f for f in _field_signature(EL100V2()) if f != EL100V2_ONLY_SWITCH
+        ]
+        self.assertEqual(mine, theirs)
 
     def test_the_standby_switch_reads_174_and_pulses_2_to_2013(self):
         # An owner of this model watched the official integration's sleep switch

@@ -15,6 +15,41 @@ from ..fields import (
 )
 
 
+# What is known about the Charger 2 registers that are not fields. Dumps are
+# from a Charger 2 on 28 Nov 2026 unless another date is given; haaarps's
+# readings are from PR #104 and Apfuntimes's from issue #115.
+#
+#   15514 follows the system switch: haaarps saw 0 with charging off and 100
+#     with it on, while Apfuntimes's dump holds 288. What it counts has not
+#     been worked out.
+#   15596-15599 mirror 15600-15603, so the control word, the 0 and the 50
+#     between it and the charging voltage, and the charging voltage itself
+#     (15599 and 15603, both in 0.1 V) are each answered twice. Only the
+#     15600-15603 side is asked for: a read starting at 15599 was answered
+#     with nothing on a real unit, even though 15599 answers on its own in a
+#     single-register sweep.
+#   15598/15602 = 50, 15604 = 240, 15605 = 126, 15606 = 300, 15608 = 900.
+#     Apfuntimes read these as a 24.0 V system threshold, a 12.6 V starter
+#     battery turn-on, and 300 W / 900 W power limits. Nobody has moved one of
+#     them from the app and watched, so none of it is confirmed and none of it
+#     is reported.
+#   15610 = 125 and 15611 = 112 are thought to be the starter battery
+#     low-voltage cutoff and recovery thresholds in 0.1 V, so 12.5 V and
+#     11.2 V. Plausible, but unconfirmed: the app offers no setting that an
+#     owner has watched these follow.
+#   15613 = 0x1AAA, which looks like another word of 2-bit pairs like 15600.
+#     Which pair means what has not been worked out.
+#   15634 = 2 or 3, which haaarps matched to the app's station model preset:
+#     2 for the Elite 300 preset, 3 for a custom voltage. The 28 Nov 2026 unit
+#     reads 3 alongside hand-set 45.0 V and 400 W, which fits, but the rest of
+#     the value set is unknown, so there is no enum to name yet and nothing to
+#     report it as.
+#   15651 is the unit's maximum rated total output in W: 1080 on the 28 Nov
+#     2026 unit, which is the top of the "Charging power" range the app shows
+#     for it, and 1200 on haaarps's. A rating of the hardware rather than
+#     anything that changes, so it is not polled.
+
+
 # Register 15600 contains both the system state and silent charging state.
 # Each entry is: (system_on, silent_charging).
 CHARGER2_CONTROL_STATES = {
@@ -161,6 +196,19 @@ class Charger2ReverseChargingModeField(EnumField):
 
 
 class CHARGER2(BaseDeviceV2):
+    # The settings block is sparse: 15620 is 6 registers from 15626, and 15626
+    # is 5 from 15631, so with the default gap of 4 each of the three would
+    # cost its own round trip. Every register from 15599 to 15631 answered a
+    # single-register sweep of 15560-15660 on 28 Nov 2026, and this station
+    # already answers a 10-register read at 15531 on every cycle, so what is
+    # widened here is the merge rather than the request size: max_poll_block
+    # stays at the default. The cycle keeps the six requests it had before the
+    # two charging settings were added, one of which is 7 registers wide
+    # instead of 1. Answering a single register is not the same as answering a
+    # read that starts at it, though: 15599 is skipped for that reason, see the
+    # note on the field.
+    max_poll_gap = 6
+
     def __init__(self):
         super().__init__(
             [
@@ -205,6 +253,31 @@ class CHARGER2(BaseDeviceV2):
                 SignedDecimalField(
                     FieldName.B_ALT_IO_POWER, 15542, 0, multiplier=-1
                 ),
+
+                # The app's charging settings, reported so they are visible
+                # outside the app. The app writes both; nothing here does,
+                # because they decide what the Charger 2 pushes into the
+                # station.
+                #
+                # Charging Voltage, in 0.1 V: the app set to 45.0 V and to
+                # 40.0 V read back 0x01C2 (450) and 0x0190 (400). Register
+                # 15603 is a mirror of it, both holding the same 0.1 V figure
+                # (haaarps read 560 = 56.0 V at 15603, and the 28 Nov 2026 dump
+                # has the two words agreeing). The mirror is the copy that gets
+                # polled: asking for 15599, alone or together with 15600, was
+                # answered with nothing on a real unit, and the dead read took
+                # the control word at 15600 down with it. Asking here instead
+                # shares the read of that control word at no extra cost.
+                DecimalField(FieldName.CHARGING_VOLTAGE, 15603, 1),
+                # Charging Power, in W: the app set to 400 W and then to 300 W
+                # moved 15620 from 0x0190 to 0x012C, so the word is the watt
+                # count itself, big-endian, with no scaling, and the high byte
+                # is in use above 255 W. haaarps saw 1200 there with a station
+                # model preset selected and 600 in custom mode, and 1200 was
+                # also that unit's rating at 15651, so with a preset the
+                # register may hold the preset's own maximum rather than a
+                # figure the owner chose.
+                UIntField(FieldName.CHARGING_POWER, 15620),
 
                 Charger2SystemSwitchField(
                     FieldName.CTRL_SYSTEM_ON_OFF,

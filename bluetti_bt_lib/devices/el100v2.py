@@ -16,12 +16,10 @@ from ..base_devices import BaseDeviceV2
 
 
 class EL100V2(BaseDeviceV2):
-    # Bench-tested alongside the AP300. As the layout maths predicted, this one
-    # saves no request: seven blocks either way, because 2005+10 and 2015+9
-    # only merge as far as a 16-register block is allowed to, and the cycle
-    # median held at 1.01s. Kept anyway - the station answered the 16-register
-    # read 8/8 at 0.13s, 40/40 cycles came back in full with no retries, and
-    # sharing the limits with the rest of the family costs nothing.
+    # Same merge limits as the AP300, though this profile saves no request:
+    # 2005..2020 is exactly 16 registers, so 2021 cannot join the merged
+    # block. Kept for consistency; the station answered the 16-register read
+    # cleanly.
     max_poll_block = 16
     max_poll_gap = 8
 
@@ -46,41 +44,16 @@ class EL100V2(BaseDeviceV2):
                 SwitchField(FieldName.CTRL_GRID_CHARGE_ON, 2008),
                 SwitchField(FieldName.CTRL_AC, 2011),
                 SwitchField(FieldName.CTRL_DC, 2012),
-                # Power off. 2013 is the register the Elite V2 portables' sleep
-                # control pulses, and the Elite 100 V2 shares it - but this
-                # model has no standby, so the only thing the word does here is
-                # shut the station down.
-                #
-                # That is why it is a one-way switch rather than the
-                # PulseSwitchField the Apex 300 and Elite 200 V2 profiles carry.
-                # A pulse assumes the same word moves the state either way and
-                # that the state afterwards can be read back to confirm the
-                # move. Neither holds when the state afterwards is a station
-                # that has stopped answering and the only way back on is
-                # someone pressing the front panel: the read-backs would report
-                # a power off that had worked as a write that had not landed.
-                #
-                # So the switch reports off, which is the only state a station
-                # this is still talking to can be in, and turning it off sends
-                # nothing. Turning it on sends the word and is confirmed by the
-                # station having taken it.
-                #
-                # 2013 sits inside the 2005-2020 block the profile already
-                # reads, so the switch costs no request of its own.
-                #
-                # The word is 1, confirmed on an Elite 100 V2: an owner sent it
-                # and the station shut down. The 2 the Apex 300 answers with is
-                # taken at 2013 on this model - no refusal, no response timeout
-                # - and does nothing, which is what a standby command looks
-                # like on a model with no standby to enter.
+                # Power off: this model has no standby, so 2013 only shuts it
+                # down. Word 1 confirmed here; the Apex 300's 2 is accepted but
+                # inert. Already inside the 2005+16 block.
                 OneWaySwitchField(FieldName.CTRL_POWER_OFF, 2013, action_value=1),
                 SwitchField(FieldName.CTRL_ECO_DC, 2014),
                 SelectField(FieldName.CTRL_ECO_TIME_MODE_DC, 2015, EcoMode),
-                # The app lets the owner set the DC eco auto-off threshold.
+                # Eco auto-off thresholds, ranged as the app does.
                 NumberField(FieldName.CTRL_ECO_MIN_POWER_DC, 2016, 1, 5, 20, 1),
                 SwitchField(FieldName.CTRL_ECO_AC, 2017),
                 SelectField(FieldName.CTRL_ECO_TIME_MODE_AC, 2018, EcoMode),
-                # ... and the AC one, which the app ranges at 10-40 W.
                 NumberField(FieldName.CTRL_ECO_MIN_POWER_AC, 2019, 1, 10, 40, 1),
                 SelectField(FieldName.CTRL_CHARGING_MODE, 2020, ChargingMode),
                 SwitchField(FieldName.CTRL_POWER_LIFTING, 2021),

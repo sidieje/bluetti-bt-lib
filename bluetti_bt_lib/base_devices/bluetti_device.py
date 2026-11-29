@@ -17,42 +17,22 @@ from ..fields import (
 
 _LOGGER = logging.getLogger(__name__)
 
-# Asking for one field at a time costs a radio round trip each, and a station
-# with 28 of them spends most of a poll cycle waiting for answers. Fields that
-# sit near each other are read as one block instead: the answer carries the
-# whole range and parse() picks the fields out by offset.
-#
-# The block limit is the 10 register chunk that the full range scan
-# (bluetti_readall) already sends, which is a request size stations are known
-# to answer. The gap limit says how many unread registers it is worth carrying
-# along to save a round trip. Battery pack fields are not merged; see
+# A single field request costs a poll, so nearby fields are read in blocks. The
+# block limit is the 10-register chunk bluetti_readall sends; the gap limit is
+# how many unread registers are worth carrying. Pack fields are not merged; see
 # BluettiDevice.__init__.
 MAX_POLL_BLOCK = 10
 MAX_POLL_GAP = 4
 
-# How many polls in a row a field has to be unparseable before it is worth a
-# warning. A station that is waking up reports a control word that is not in the
-# table for a cycle or two (a Charger 2 reads 0x0089 at 15600 as it comes up
-# with solar input, and 0x001E for a minute after a hard disconnect), and the
-# field is back on the next poll. A value that keeps failing is a different
-# matter, so the streak is what speaks up.
+# How many polls in a row a field must fail to parse before it is warned about.
+# A station that is waking up can report control words that are not in its table
+# for a cycle or two and then recover, so one failure is not worth a warning.
 PERSISTENT_SKIP_POLLS = 3
 
-# Other fields describe the station rather than what it is doing: its identity,
-# its firmware, and the Wi-Fi name it was last told to use. Those only change
-# when someone intervenes, so asking for them every cycle is traffic that
-# answers a question nobody asked. The reader asks for each one once per
-# connection and reports the cached value afterwards; see DeviceReader.
-#
-# Keyed by field name, like the field categories below, so every device that
-# declares one of these gets the saving for free. DeviceField.name holds the
-# string, not the enum member.
-#
-# Write verification is not affected: the writer reads back the field it wrote
-# through an explicit register list, so a field that is not polled is still
-# checked after a write. Battery pack firmware (PACK_VER_*) is deliberately
-# absent: those registers sit in the pack bank, which is walked separately, and
-# a pack can be swapped while the station stays connected.
+# Mostly static station fields like firmware version, serial number and Wi-Fi
+# SSID are read once per connection and further reports are the cached value
+# (see DeviceReader). Every device that declares one of these fields benefits
+# from reduced polling.
 STARTUP_FIELDS = {
     FieldName.WIFI_NAME.value,
     FieldName.VER_BMS.value,
@@ -63,16 +43,9 @@ STARTUP_FIELDS = {
 }
 
 
-# Register 96 counts the battery packs that are installed. It is only useful to
-# the pack walk, which decides how many slots to probe, and the walk is opt-in
-# per cycle (see DeviceReader.read): a consumer that walks the slots now and
-# then was paying a whole round trip for this one register on every other cycle.
-#
-# Deliberately not folded into STARTUP_FIELDS, because the answer is not
-# permanent the way a serial number is: a pack can be swapped while the station
-# stays connected, and a consumer that does walk the slots needs to notice. The
-# reader asks for it once per connection only while the walk is switched off,
-# and polls it normally on the cycles that walk.
+# Register 96 counts the installed battery packs and reports how many slots the
+# pack walk probes. A cycle that is not walking drops it from the block list and
+# asks once per connection instead (see DeviceReader.read).
 PACK_COUNT_FIELDS = {
     FieldName.PACK_NUM.value,
 }
@@ -107,11 +80,9 @@ def _polling_blocks(
 
 
 class BluettiDevice:
-    # Block and gap limits for this profile. The defaults are the request sizes
-    # every station is known to answer. A profile may widen them, which trades
-    # fewer round trips for a longer answer, and for a wider blast radius if
-    # that station refuses the wider read, so it is only done where the wider
-    # read has been checked against real hardware.
+    # Per-profile overrides. The defaults are request sizes every station is
+    # known to answer. Widening them means fewer requests but a bigger failure
+    # if the station refuses, so only for hardware that has answered them.
     max_poll_block: int = MAX_POLL_BLOCK
     max_poll_gap: int = MAX_POLL_GAP
 
@@ -125,18 +96,16 @@ class BluettiDevice:
         self.pack_fields = pack_fields
         self.max_packs = max_packs
 
-        # Per field that parse() had to leave out: the reason last reported,
-        # and how many reads of that same value were skipped quietly since.
+        # Per field parse() skipped: the last reason and how many polls in a row.
         self._skipped_fields: dict[str, tuple[str, int]] = {}
-        # Registers already reported for the block being parsed right now.
+        # Registers already reported for the block being parsed.
         self._skipped_block: set[int] = set()
 
         self.fields.sort(key=lambda f: f.address)
         self.pack_fields.sort(key=lambda f: f.address)
 
-        # Split the fields into what is worth asking for every cycle and what
-        # only has to be answered once. parse() still walks the whole field
-        # list, so a startup block that happens to cover a live register
+        # Split into per-cycle and once-per-connection fields. parse() walks the
+        # whole field list, so a startup block that covers a live register
         # reports that register too.
         self.startup_fields: List[DeviceField] = [
             f for f in self.fields if f.name in STARTUP_FIELDS
@@ -148,26 +117,21 @@ class BluettiDevice:
         self.polling_registers: List[ReadableRegisters] = _polling_blocks(
             self.polling_fields, self.max_poll_block, self.max_poll_gap
         )
-        # The startup set keeps the default limits even for a profile that
-        # merges harder. It is asked for once per connection rather than every
-        # cycle, so a wider block there saves no round trip, and it would put
-        # the identity and firmware fields behind a request size that has not
-        # been checked on that station.
+        # Default limits: asked once per connection, so a wider block saves
+        # nothing and would use a request size untested on this station.
         self.startup_registers: List[ReadableRegisters] = _polling_blocks(
             self.startup_fields
         )
         self.pack_polling_registers: List[ReadableRegisters] = []
 
-        # The same cycle minus the pack-count register, for a consumer that is
-        # not walking the slots this cycle. Left as the normal blocks unless the
-        # profile can walk slots and declares a pack-count field.
+        # Blocks for a cycle that is not walking the slots; the pack-count
+        # register is removed from them below when the profile can walk.
         self.pack_count_fields: List[DeviceField] = []
         self.packless_polling_registers: List[ReadableRegisters] = self.polling_registers
 
-        # No pack walk without both slots to walk and fields to read there. A
-        # profile that declares pack fields but leaves max_packs at 0 is
-        # switched off on purpose, not half-wired: EP600 does exactly that
-        # because no V2 bank selector has been confirmed on hardware.
+        # A pack walk needs both slots and fields to read there. Pack fields
+        # with max_packs 0 are disabled on purpose -- EP600, because no V2 bank
+        # selector has been confirmed on hardware.
         if len(self.pack_fields) == 0 or max_packs == 0:
             return
 
@@ -181,41 +145,30 @@ class BluettiDevice:
                 self.max_poll_gap,
             )
 
-        # Pack fields are not merged. Their bank is switched by a selector write
-        # followed by a settle wait, and an AC300 was seen ignoring a merged
-        # 98+2 read that the same station answers as two separate reads. The
-        # walk only saves one request per slot, which is not worth that risk.
+        # Pack fields are not merged: their bank is switched by a selector write
+        # plus a settle wait, and an AC300 ignored a merged 98+2 read that it
+        # answers fine as two reads. Saving one request per slot is not worth it.
         for f in self.pack_fields:
             self.pack_polling_registers.append(ReadableRegisters(f.address, f.size))
 
     def get_polling_registers(self) -> List[ReadableRegisters]:
-        """Returns all registers required to poll device fields"""
         return self.polling_registers
 
     def get_packless_polling_registers(self) -> List[ReadableRegisters]:
-        """The polling blocks without the register that counts battery packs.
-
-        A cycle that is not walking the pack slots has no use for it; see
-        PACK_COUNT_FIELDS. Same fields otherwise, so the blocks are usually
-        just the polling blocks with one of them missing.
-        """
+        """Polling blocks for a cycle that is not walking packs."""
         return self.packless_polling_registers
 
     def get_startup_registers(self) -> List[ReadableRegisters]:
-        """Returns the registers for the fields that only answer once"""
         return self.startup_registers
 
     def coalesce_fields(self, fields: List[DeviceField]) -> List[ReadableRegisters]:
         """Cover the given fields with as few read requests as the limits allow.
 
-        A block covers a range, so re-asking for the few startup fields that
-        are still unanswered is cheaper than asking for the startup set again.
-        Uses the default limits, like the startup set it is re-asking for.
+        Used to re-ask only the startup fields still unanswered. Default limits.
         """
         return _polling_blocks(fields)
 
     def get_pack_polling_registers(self) -> List[ReadableRegisters]:
-        """Returns all registers required to poll device battery pack fields"""
         return self.pack_polling_registers
 
     def get_full_registers_range(self) -> List[ReadableRegisters]:
@@ -229,33 +182,27 @@ class BluettiDevice:
     def get_pack_selector(self, pack: int) -> WriteableRegister:
         """Returns the register to request a specific battery pack.
 
-        Only BaseDeviceV1 implements this. BaseDeviceV2 has its override
-        commented out because no V2 station has been available to confirm the
-        selector register, and its profiles therefore keep max_packs at 0,
-        which stops the reader from ever reaching this (see devices/ep600.py).
+        Only BaseDeviceV1 implements this; V2 profiles keep max_packs at 0, so
+        the reader never reaches it (see devices/ep600.py).
         """
         raise NotImplementedError
 
     def get_pack_selector_register(self) -> int | None:
         """Address of the register that picks which pack bank is readable.
 
-        None when the profile has no bank selector. The reader uses it to put
-        the value back after probing the slots: writing slot numbers into this
-        register changes the number of packs the station reports. Only
-        BaseDeviceV1 provides one, like get_pack_selector().
+        None when the profile has no bank selector. The reader restores it after
+        probing slots: writing slot numbers changes the reported pack count.
         """
         return None
 
     def parse(
         self, starting_address: int, data: bytes, pack_num: int | None = None
     ) -> dict:
-        """Parse data"""
+        """Turn a block answer into the field values it carries."""
 
-        # Offsets and size are counted in 2 byte chunks, so for the range we
-        # need to divide the byte size by 2
+        # Addresses and sizes are counted in 2-byte registers.
         data_size = int(len(data) / 2)
 
-        # Filter out fields not in range
         r = range(starting_address, starting_address + data_size)
         fields = [
             f
@@ -263,12 +210,9 @@ class BluettiDevice:
             if f.address in r and f.address + f.size - 1 in r
         ]
 
-        # Parse fields
         parsed = {}
-        # Two fields can sit on one register (ctrl_system_on_off and
-        # ctrl_silent_charging are both register 15600 on a Charger 2), so one
-        # bad word there is one fault. Only the first field to trip over an
-        # address in this block reports it.
+        # Two fields can share a register, so one bad word there is one fault:
+        # only the first field to trip over an address in this block reports it.
         self._skipped_block.clear()
         for f in fields:
             data_start = 2 * (f.address - starting_address)
@@ -280,19 +224,11 @@ class BluettiDevice:
             try:
                 value = f.parse(field_data)
             except ValueError as err:
-                # One field with a value it does not know (a Charger 2 that
-                # briefly reports an unknown control word right after a
-                # reconnect, for one) must not cost the whole cycle: leave
-                # that field out and keep the others.
-                #
-                # struct.error is deliberately not caught. A truncated answer
-                # never gets here: the reader only accepts a frame whose
-                # length, byte count and CRC match the request, and the filter
-                # above only hands a field to parse() when all of its
-                # registers are inside the data, so field_data is always
-                # 2 * f.size bytes long. A struct.error would mean a field
-                # whose parse() disagrees with its own size, which is a bug in
-                # that field and should fail loudly rather than be skipped.
+                # One field with a value it does not know must not cost the
+                # whole cycle. struct.error is not caught: the reader only
+                # accepts a frame matching the request, so one here means the
+                # field's parse() disagrees with its own size -- a bug that
+                # should fail loudly rather than be skipped.
                 self._report_skipped_field(key, err, f)
                 continue
             self._clear_skipped_field(key)
@@ -307,13 +243,8 @@ class BluettiDevice:
     ) -> None:
         """Log a field that was left out, once per register and value.
 
-        A station that is waking up reads a control word that is not in the
-        table for a cycle or two, and the field is back on the next poll, so the
-        first skips go to debug and only a streak that lasts
-        PERSISTENT_SKIP_POLLS polls in a row warns. A station that sits in such
-        a state would otherwise repeat the same warning on every poll, which
-        says nothing new after the first one. Once the field parses again the
-        count starts over, so a later recurrence has to build a streak again.
+        The first skips go to debug; only a streak PERSISTENT_SKIP_POLLS long
+        warns. A field that parses again resets the count.
         """
         if field.address in self._skipped_block:
             return
@@ -331,8 +262,6 @@ class BluettiDevice:
             level = logging.WARNING
             note = "the value stays unavailable until the station reports another"
         else:
-            # One warning per streak: a station that sits in this state for an
-            # hour would otherwise repeat it on every poll.
             level = logging.DEBUG
             note = "already reported once"
 
@@ -356,11 +285,9 @@ class BluettiDevice:
     def requires_read_modify_write(self, name: str) -> bool:
         """True when writing this field means rewriting a whole register.
 
-        A SharedRegisterControlField is one half of a state word, so the word to
+        A SharedRegisterControlField is half of a state word, so the word to
         send depends on what the register already holds and the writer needs a
-        reader to ask. A caller that only has a field name - the write script,
-        which decides how to build its writer before it has one - asks here
-        instead of naming the fields it has seen before.
+        reader to ask. Callers that only have a field name ask here.
         """
         return any(
             f.name == name and isinstance(f, SharedRegisterControlField)
@@ -368,7 +295,7 @@ class BluettiDevice:
         )
 
     def build_write_command(self, name: str, value: Any) -> WriteableRegister | None:
-        """Build a command to write values to the device"""
+        """Turn a field name and value into the register write to send."""
 
         matches = [f for f in self.fields if f.name == name]
         fields = [f for f in matches if f.is_writeable()]
@@ -378,7 +305,8 @@ class BluettiDevice:
 
         field = next(iter(fields))
 
-        # Convert value to an integer if its not already
+        # Each field type decides what it accepts and how the value becomes a
+        # register word.
         if isinstance(field, PulseSwitchField):
             if not field.allowed_write_type(value):
                 return None
@@ -389,16 +317,14 @@ class BluettiDevice:
             if not field.allowed_write_type(value):
                 return None
             if not value:
-                # Turning a one-way switch off asks for the state it is always
-                # in. There is no word there that means "stay on", so there is
-                # no command to build; DeviceWriter answers the request
-                # without one rather than reporting it as a rejected write.
+                # A one-way switch is already in the state "off" asks for, and no
+                # word means "stay on", so there is nothing to send. DeviceWriter
+                # answers the request without a command, not a rejected write.
                 return None
             value = field.action_value
         elif isinstance(field, SelectField):
             option = field.to_option(value)
             if option is None:
-                # Not an option this field can hold.
                 return None
             value = option.value
         elif isinstance(field, SwitchField):
@@ -415,7 +341,6 @@ class BluettiDevice:
         return WriteableRegister(field.write_address, value)
 
     def get_bool_fields(self):
-        """Returns all bool fields for this device"""
         return [
             f
             for f in self.fields
@@ -424,15 +349,12 @@ class BluettiDevice:
         ]
 
     def get_switch_fields(self):
-        """Returns all switch fields for this device"""
         return [f for f in self.fields if isinstance(f, SwitchField)]
 
     def get_select_fields(self):
-        """Returns all select fields for this device"""
         return [f for f in self.fields if isinstance(f, SelectField)]
 
     def get_sensor_fields(self):
-        """Returns all sensor fields for this device"""
         return [
             f
             for f in self.fields

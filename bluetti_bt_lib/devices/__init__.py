@@ -79,8 +79,8 @@ DEVICES = {
 }
 
 # Spellings that reach us but are not the DEVICES key, so build_device would
-# miss them. The HA config flow stores a name as only its capitals and digits:
-# "Elite 200 V2" arrives as "E200V2", "Handsfree 1" as "H1".
+# miss them. Assumes the HA config flow stores a name as only its capitals
+# and digits: "Elite 200 V2" arrives as "E200V2", "Handsfree 1" as "H1".
 DEVICE_ALIASES = {
     "E200V2": "Elite 200 V2",
     # The type register reports it spaced, the class is registered tight.
@@ -90,7 +90,8 @@ DEVICE_ALIASES = {
 }
 
 # Accepted device names, matched against "<name><serial>" -- a bare "AC60"
-# does not match. Includes the DEVICE_ALIASES spellings.
+# does not match. Covers every DEVICES key and every DEVICE_ALIASES entry
+# except H1 and H2.
 DEVICE_NAME_RE = re.compile(
     r"^(AC2A|AC2P|AC50B|AC50P|AC60|AC60P|AC70|AC70P|AC180|AC180T|AC180P|AC200L|AC200M|AC200PL|AC300|AC500|AP300|CHARGER ?2|EB3A|EL10|EL100mini|EL100V2|Elite 200 V2|E200V2|EL300|EL30V2|EP500|EP500P|EP600|EP760|EP800|EP2000|FP|Handsfree [12]|PR30V2|PR100V2)(\d+)$"
 )

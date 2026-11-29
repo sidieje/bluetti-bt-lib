@@ -3,8 +3,6 @@ from ..fields import FieldName, UIntField, DecimalField, SwitchField
 
 
 class AC50P(BaseDeviceV2):
-    """AC50P"""
-
     def __init__(self):
         super().__init__(
             [

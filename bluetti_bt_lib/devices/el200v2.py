@@ -24,18 +24,10 @@ class EL200V2(BaseDeviceV2):
                 UIntField(FieldName.AC_OUTPUT_POWER, 142),
                 UIntField(FieldName.DC_INPUT_POWER, 144),
                 UIntField(FieldName.AC_INPUT_POWER, 146),
-                # The standby switch, on while the station is in standby. This
-                # is the model the control was first seen on: an Elite 200 V2
-                # owner watched the official integration's sleep switch write 4
-                # to 2013 to enter sleep and 3 to leave it. The write here is
-                # the 2 that an Apex 300 answers, because that is the pulse that
-                # was watched moving the state on real hardware, and it moves
-                # the station whichever way it is asked.
-                #
-                # The state word is the Apex 300's: 0 awake, 8 in standby. It
-                # has not been read on an Elite 200 V2, so the state this switch
-                # shows on this model is taken from the other portable until a
-                # sweep on one says otherwise.
+                # Standby switch. The official integration writes 4 to 2013 to
+                # sleep and 3 to wake; this pulses 2, which moves an Apex 300
+                # either way. The 0 awake / 8 standby state word is the Apex
+                # 300's, unverified on this model.
                 PulseSwitchField(
                     FieldName.CTRL_SLEEP_MODE,
                     174,
@@ -59,11 +51,10 @@ class EL200V2(BaseDeviceV2):
                 SwitchField(FieldName.CTRL_DC, 2012),
                 SwitchField(FieldName.CTRL_ECO_DC, 2014),
                 SelectField(FieldName.CTRL_ECO_TIME_MODE_DC, 2015, EcoMode),
-                # Owners report the same eco ranges as the EL100 V2: 5-20 W DC.
+                # Eco auto-off thresholds, ranged as the app does.
                 NumberField(FieldName.CTRL_ECO_MIN_POWER_DC, 2016, 1, 5, 20, 1),
                 SwitchField(FieldName.CTRL_ECO_AC, 2017),
                 SelectField(FieldName.CTRL_ECO_TIME_MODE_AC, 2018, EcoMode),
-                # ... and 10-40 W AC.
                 NumberField(FieldName.CTRL_ECO_MIN_POWER_AC, 2019, 1, 10, 40, 1),
                 SelectField(FieldName.CTRL_CHARGING_MODE, 2020, ChargingMode),
                 SwitchField(FieldName.CTRL_POWER_LIFTING, 2021),

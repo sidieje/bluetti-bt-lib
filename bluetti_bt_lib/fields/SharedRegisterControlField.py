@@ -7,22 +7,17 @@ from . import FieldName, SwitchField
 class SharedRegisterControlField(SwitchField):
     """One boolean control packed into a register shared with other controls.
 
-    A Charger 2 keeps its system on/off and its silent charging in one register,
-    15600, and not as two bits: the station answers whole state words, of which
-    only a handful are valid. Writing one control therefore means reading the
-    register, changing this control, and writing back a word that also says what
-    the other control is doing - a bare 0 or 1 there is a word the station has
-    never reported.
+    A Charger 2 keeps system on/off and silent charging in one register, 15600,
+    and not as two bits: the station answers whole state words, of which only a
+    handful are valid, so a bare 0 or 1 is a word it has never reported.
+    Writing one control means reading the register and writing back a word that
+    also says what the other control is doing.
 
-    A field cannot do that on its own, because it needs a fresh read of the
-    register, so DeviceWriter performs the read-modify-write. The field carries
-    what the writer needs in order to stay out of the product's business:
-    ``state_table`` maps each word the station reports to the tuple of control
-    values it stands for, and ``state_index`` is which element of that tuple
-    this field is.
-
-    A field sharing a register as plain 0/1 flags, rather than as a state word,
-    is not this: it can still be written on its own and stays a SwitchField.
+    A field cannot do that alone -- it needs a fresh read -- so DeviceWriter
+    performs the read-modify-write. ``state_table`` maps each word the station
+    reports to the control values it stands for, and ``state_index`` is which
+    of them this field is. Controls that share a register as plain 0/1 flags
+    need none of this and stay SwitchFields.
     """
 
     def __init__(

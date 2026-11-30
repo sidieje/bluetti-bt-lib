@@ -27,12 +27,10 @@ async def async_write(
 
     print("Client created")
 
-    # A one-way switch has no value of its own to write: the word it sends is a
-    # property of the field, so --on means "send the word" and there is nothing
-    # for the caller to choose. -v overrides that word, which is how a model
-    # whose word has not been confirmed gets swept without a rebuild per
-    # candidate. The device here is built fresh for this run, so the override
-    # cannot leak into anything else.
+    # A one-way switch has no value of its own: the word it sends is a property
+    # of the field, so --on means "send the word". -v overrides it, which is how
+    # a model whose word is unconfirmed gets swept without a rebuild per
+    # candidate; the device is built fresh for this run, so it cannot leak.
     one_way = next(
         (
             f
@@ -95,11 +93,9 @@ async def async_write(
                 reader=reader,
             )
 
-            # Reuse the reader's notification handler and encryption session.
             writer.attach(reader.encryption)
 
         else:
-            # Preserve the existing path for other devices and fields.
             writer = DeviceWriter(
                 client,
                 built,
@@ -110,23 +106,18 @@ async def async_write(
 
         await writer.write(field, value)
     finally:
-        # Three separate responsibilities: the reader stops its notification
-        # subscription, the writer clears its own state, and this script --
-        # which built the BleakClient -- owns the physical disconnect on every
-        # path.  Neither library component drops a caller-supplied client:
-        # DeviceReader leaves it alone by design, and an attached DeviceWriter
-        # deliberately never touches the shared link (there the reader owns the
-        # notifier, not the writer).
+        # The reader stops its notification subscription, the writer clears its
+        # own state, and this script owns the physical disconnect: it built the
+        # BleakClient, and neither library component drops a caller-supplied one.
         #
-        # Order matters: stop_notify needs a live connection, so the client
-        # goes down last.  Both disconnect() methods take polling_lock, so
-        # this must stay outside the `async with polling_lock` above or it
-        # deadlocks against the same coroutine.
+        # stop_notify needs a live connection, so the client goes down last.
+        # Both disconnect() methods take polling_lock, so this must stay outside
+        # the `async with polling_lock` above or it deadlocks.
         #
-        # Each step is guarded on its own: a failure stopping notifications
-        # must not skip the disconnect that frees the powerstation.  Bare
-        # Exception is deliberate -- asyncio.CancelledError derives from
-        # BaseException and should keep propagating.
+        # Each step is guarded on its own so a failure stopping notifications
+        # cannot skip the disconnect that frees the powerstation. Bare Exception
+        # is deliberate: CancelledError derives from BaseException and should
+        # propagate.
         if reader is not None:
             try:
                 await reader.disconnect()
@@ -180,12 +171,11 @@ def start():
         parser.print_help()
         return
 
-    # No value given
     if not (args.on or args.off or args.value is not None or args.select):
         parser.print_help()
         return
 
-    # --on/--off are flags now; precedence stays select > value > off > on.
+    # Precedence: select > value > off > on.
     if args.select:
         value = args.select
     elif args.value is not None:

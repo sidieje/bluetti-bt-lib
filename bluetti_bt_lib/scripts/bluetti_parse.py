@@ -15,10 +15,9 @@ FULL_REGISTER_MAP_SIZE = 40000
 def build_register_map(registers: dict[str, str]) -> bytearray:
     """Rebuild a full register map out of the blocks in a readall dump.
 
-    readall keys each hex block by the register it starts at, so every block
-    goes back where it came from. Placing a block by its own key rather than by
-    its turn in the dictionary means a dump that lists blocks out of order, or
-    is missing one, still decodes the blocks it does hold.
+    Each block is placed by its own key rather than by its turn in the dump, so
+    a dump that lists blocks out of order, or is missing one, still decodes the
+    blocks it does hold.
     """
     registers_map = bytearray(FULL_REGISTER_MAP_SIZE)
 

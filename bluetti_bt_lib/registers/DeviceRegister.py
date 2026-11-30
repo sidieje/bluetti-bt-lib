@@ -21,15 +21,15 @@ class DeviceRegister:
         struct.pack_into("<H", self.cmd, -2, modbus_crc(self.cmd[:-2]))
 
     def response_size(self) -> int:
-        """Returns the expected response size in bytes"""
+        """Total answer length in bytes, header and CRC included."""
         raise NotImplementedError()
 
     def __iter__(self):
-        """Provide an iter implemention so that bytes(cmd) works"""
+        """Iterates the request bytes, so bytes(request) works."""
         return iter(self.cmd)
 
     def is_exception_response(self, response: bytes):
-        """Checks the response code to see if it's a MODBUS exception"""
+        """Whether the function code carries the MODBUS exception flag."""
         if len(response) < 2:
             return False
         else:
@@ -48,7 +48,7 @@ class DeviceRegister:
         )
 
     def is_valid_response(self, response: bytes):
-        """Validates that the reponse is complete and uncorrupted"""
+        """Validates that the response is complete and uncorrupted"""
         if len(response) < 3:
             return False
 
@@ -67,5 +67,5 @@ class DeviceRegister:
         )
 
     def parse_response(self, response: bytes):
-        """Returns the raw body of the response"""
+        """The response payload, header and CRC stripped."""
         raise NotImplementedError()

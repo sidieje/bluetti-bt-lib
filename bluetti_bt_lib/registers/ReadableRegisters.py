@@ -20,9 +20,8 @@ class ReadableRegisters(DeviceRegister):
     def is_partial_response(self, response: bytes) -> bool:
         """The start of an answer to this request, before body and CRC land.
 
-        The byte count is what says this answer covers the quantity that was
-        asked for, which is as much as a function 03 answer can be identified
-        from before it is complete.
+        A function 03 answer names no registers, so the byte count is the only
+        link back to the request while the answer is still arriving.
         """
         return (
             len(response) >= 3
@@ -31,9 +30,8 @@ class ReadableRegisters(DeviceRegister):
         )
 
     def is_valid_response(self, response: bytes) -> bool:
-        """A complete, uncorrupted answer to exactly this request: length, slave address,
-        function code, byte count and CRC. A function 03 answer does not say which registers
-        it holds, so the byte count is the only check that it belongs to this request."""
+        """A complete, uncorrupted answer to exactly this request: length, slave
+        address, function code, byte count and CRC."""
         return (
             len(response) == self.response_size()
             and response[0] == self.cmd[0]

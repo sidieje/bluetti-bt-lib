@@ -47,25 +47,18 @@ def raw_ecdsa_to_der(sig):
     seq = univ.SequenceOf()
     seq.extend(
         [
-            univ.Integer(int.from_bytes(sig[:32], "big")),  # r
-            univ.Integer(int.from_bytes(sig[32:], "big")),  # s
+            univ.Integer(int.from_bytes(sig[:32], "big")),
+            univ.Integer(int.from_bytes(sig[32:], "big")),
         ]
     )
     return der_encoder.encode(seq)
 
 
 def der_to_raw_ecdsa(sig):
-    # 30 45 02 20 1956307e59448178b47c222e4e1e6c8ef7d707bc230e5a9fa77f919ec44e5f74
-    # |  |  |  |  |> byte r[0x20]
-    # |  |  |  |---> Length
-    # |  |  |------> DER type (int)
-    # |  |---------> Payload size
-    # |------------> DER type (sequence)
-
-    #       02 21 00cfad6e11abd5e803fb6874c3838bc968db1f3c070ae6b85db9d8ed8936a1eb5c
-    #       |  |  |> byte s[0x21]
-    #       |  |---> Length
-    #       |------> DER type (int)
+    # DER: 30 <total len> 02 <len> <r> 02 <len> <s>, e.g.
+    #   30 45 02 20 1956307e...e5f74
+    # An INTEGER carries a leading 00 when the high bit of its value is set, so
+    # s can be 0x21 bytes where r is 0x20: 02 21 00cfad6e...
 
     seq, remainder = der_decoder.decode(sig)
     if remainder:
@@ -75,8 +68,7 @@ def der_to_raw_ecdsa(sig):
 
 
 def verify_and_extract_signed_data(message, signed_data_suffix: bytes | None):
-    # 64 bytes of data
-    # 64 bytes of signature
+    # The frame is 64 bytes of data followed by a 64-byte raw signature.
     if len(message) != 128:
         raise ValueError("Unexpected message length")
 
@@ -128,18 +120,17 @@ class MessageType(Enum):
 
 
 class Message:
-    """
-    Two types of messages. The first one is for communication that happens before we have
-    a proper symmetric key available. These are fully handled by this file, it's purely
-    to setup the encryption protocol.
-    2a2a .... 0000
-    |         |> Body checksum
-    |    |-----> Body
-    |----------> Magic value for pre-key-exchange
-    The second type is for anything after. This can either contain the type 1 message above, or
-    anything else -- at this point we're just wrapping the regular protocol, and we just forward
-    the packets dowm the regular processing path after decrypting them.
-    See aes_decrypt() for the format.
+    """Two frame formats.
+
+    Before a symmetric key exists, a frame is the magic value, a body and a
+    2-byte body checksum, and this file handles those end to end:
+        2a2a .... 0000
+        |         |> Body checksum
+        |    |-----> Body
+        |----------> Magic value for pre-key-exchange
+    After that, frames are AES wrapped and carry either the format above or a
+    plain MODBUS payload, which is forwarded down the normal path once
+    decrypted. See aes_decrypt() for the wire format.
     """
 
     def __init__(self, buffer: bytes):
@@ -180,23 +171,20 @@ class Message:
             return f"UNKNOWN({self.body[0]})"
 
     def verify_checksum(self, context: str = "") -> bool:
-        """Check the body checksum, and name what differed when it does not match.
+        """Check the body checksum, logging what differed when it does not match.
 
-        Returns whether the frame verified. Nothing rejects the frame yet: no run
-        has shown whether any station ever gets one of these wrong, and a
-        handshake that completes today could break if we started dropping frames
-        on faith. See issue #51.
+        Nothing rejects the frame on a mismatch: no station has been seen getting
+        one wrong, and dropping frames on faith could break a handshake that
+        completes today.
         """
         where = f" [{context}]" if context else ""
         message_checksum = bytes(self.checksum)
         computed_checksum = hexsum(self.body, len(message_checksum))
         if computed_checksum != message_checksum:
-            # The frame itself never belongs in this line. A plaintext
-            # CHALLENGE carries a 4-byte IV seed, and msg_challenge() derives
-            # the session key from it as md5(seed) XOR a constant compiled into
-            # the library, so the frame alone is enough to decrypt the whole
-            # unsecure channel. A checksum mismatch is precisely how a corrupted
-            # CHALLENGE shows up, so this is the line most likely to print one.
+            # Never log the frame: a plaintext CHALLENGE carries the 4-byte IV
+            # seed, and the session key is md5(seed) XOR a constant in this
+            # library, so the frame alone opens the whole unsecure channel --
+            # and a checksum mismatch is how a corrupted CHALLENGE shows up.
             # Length still correlates a bad frame with a link and a moment.
             _LOGGER.error(
                 "Checksum error%s: type=%s received=%s computed=%s length=%d",
@@ -212,26 +200,23 @@ class Message:
 
 
 class BluettiEncryption:
-    # Derived exclusively from data sent over the network
-    # Used for the initial handshake
+    # Handshake key, derived only from data sent over the network.
     unsecure_aes_key: bytes | None = None
 
-    # Predictably derived from a seed sent by the peer
-    # This is the same for all the messages encrypted
-    # with that key during the connection
+    # Its IV comes from a seed the peer sends, and is reused for every message
+    # encrypted with that key during the connection.
     unsecure_aes_iv: bytes | None = None
 
-    # Proper key exchange gives us another key,
-    # that is used for the remainder of the connection
-    # IV is random per message
+    # From the full key exchange, used for the rest of the connection. Its IV
+    # is random per message.
     secure_aes_key: bytes | None = None
 
-    # Received through key exchange
-    # The signing key for the key exchange is well-known
+    # Received through the key exchange. The key that signs the exchange is
+    # well-known.
     peer_pubkey: bytes | None = None
 
-    # Our side of the exchange. Kept for the whole exchange so a repeated
-    # peer pubkey cannot leave the two ends with different secrets.
+    # Our side of the exchange, kept for its whole duration so a repeated peer
+    # pubkey cannot leave the two ends with different secrets.
     my_pubkey: ec.EllipticCurvePublicKey | None = None
     my_privkey: ec.EllipticCurvePrivateKey | None = None
 
@@ -301,12 +286,10 @@ class BluettiEncryption:
         peer_pubkey = pubkey_from_bytes(data)
 
         if peer_pubkey == self.peer_pubkey and self.my_privkey is not None:
-            # Stations retry the pubkey until they see our answer, and the Apex
-            # 300 re-delivered each pubkey frame about eight times (25
-            # notifications, 3 distinct). Making a new keypair per repeat means
-            # the peer shares a secret with a key we threw away: the handshake
-            # is confirmed on both sides and every command after it is
-            # unreadable, so the device simply stops answering.
+            # Stations retry the pubkey until they see our answer. Making a new
+            # keypair per repeat means the peer shares a secret with a key we
+            # threw away: the handshake looks confirmed on both sides and every
+            # command after it is unreadable.
             _LOGGER.debug("Peer repeated its pubkey, reusing the local keypair")
         else:
             self.peer_pubkey = peer_pubkey
@@ -351,8 +334,8 @@ class BluettiEncryption:
         self.secure_aes_key = None
         self.my_pubkey = None
         self.my_privkey = None
-        # Both are derived from the peer's challenge and only valid for one
-        # session. A stale IV makes msg_peer_pubkey verify the peer's signature
-        # against the wrong suffix and reject a key that is actually valid.
+        # Both come from the peer's challenge and are valid for one session. A
+        # stale IV makes msg_peer_pubkey verify the signature against the wrong
+        # suffix and reject a key that is actually valid.
         self.unsecure_aes_key = None
         self.unsecure_aes_iv = None

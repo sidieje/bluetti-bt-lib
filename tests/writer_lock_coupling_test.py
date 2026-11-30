@@ -11,12 +11,11 @@ from bluetti_bt_lib.utils.bleak_client_mock import ClientMockNoEncryption
 class TestWriterLockCoupling(unittest.TestCase):
     """One link, one lock.
 
-    A writer built on a reader drives that reader's connection, and _write()
-    calls DeviceReader.read_locked() while holding its own polling_lock. That
-    is only sound while the lock is the reader's: read_locked() exists because
-    read() would otherwise take the same lock twice. A writer holding a
-    different lock lets a poll and a write go out at the same time, and on an
-    encrypted link the two then disagree about one AES stream.
+    A writer built on a reader calls DeviceReader.read_locked() while holding
+    its own polling_lock, which is only sound while that lock is the reader's:
+    read_locked() exists because read() would otherwise take it twice. Two
+    locks would let a poll and a write go out at once, and on an encrypted
+    link they then disagree about one AES stream.
     """
 
     def _reader(self, lock=None):

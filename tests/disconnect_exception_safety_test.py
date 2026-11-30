@@ -1,17 +1,15 @@
 """Teardown must finish even when the BLE backend refuses to cooperate.
 
-bleak only wraps its own failures in BleakError. A backend that has already
+bleak only wraps its own failures in BleakError, so a backend that has already
 dropped the link answers stop_notify() and disconnect() with COMError, OSError
-or RuntimeError instead, and both disconnect() implementations used to let
-those escape. That aborted the teardown part way through, which left the
-object reporting a live connection over a subscription that no longer existed:
-the next connect() took its fast path and skipped the re-subscribe, and every
-later disconnect() repeated the same failing call first, so it raised forever
-and the writer could never be torn down at all.
+or RuntimeError. Those must not escape: an aborted teardown leaves the object
+reporting a live connection over a dead subscription, so the next connect()
+takes its fast path and skips the re-subscribe, and the next disconnect() fails
+the same way again.
 
-Ownership is the part these tests hold fixed alongside the recovery: an
-attached writer must not drop the reader's client or reset a borrowed session,
-and a reader must not drop a client its caller supplied.
+Ownership is held fixed alongside the recovery: an attached writer must not
+drop the reader's client or reset a borrowed session, and a reader must not
+drop a client its caller supplied.
 """
 
 import asyncio
@@ -113,8 +111,7 @@ class TestWriterDisconnectSurvivesBackendErrors(unittest.IsolatedAsyncioTestCase
         self.assertFalse(writer.encryption_ready.is_set())
 
     async def test_disconnect_can_be_called_again_after_a_failure(self):
-        # The stuck case this fixes: before, _connected was never cleared, so
-        # every later disconnect() ran the same failing call and raised again.
+        # _connected has to be cleared even though the call raised.
         station = Station()
         station.fail_disconnect = RuntimeError("link already gone")
         writer = await self.connect_writer(station)
@@ -213,9 +210,8 @@ class TestReaderDisconnectSurvivesBackendErrors(unittest.IsolatedAsyncioTestCase
     async def test_a_refused_client_disconnect_still_finishes_the_teardown(self):
         ble_mock = ExplodingMock("disconnect")
         reader = await self.connect_reader(ble_mock)
-        # Stand in for the production case where the reader established the
-        # client itself through establish_connection() rather than borrowing
-        # one from the caller.
+        # The reader established the client itself through
+        # establish_connection() rather than borrowing one from the caller.
         reader.ble_client = None
 
         await reader.disconnect()

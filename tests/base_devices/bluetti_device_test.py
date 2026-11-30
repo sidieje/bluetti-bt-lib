@@ -148,12 +148,10 @@ class TestBluettiDevice(unittest.TestCase):
         self.assertIsInstance(polling_registers[0], ReadableRegisters)
         self.assertIsInstance(polling_registers[1], ReadableRegisters)
 
-        # Check if sorted correctly by address
         self.assertEqual(polling_registers[0].starting_address, 150)
         self.assertEqual(polling_registers[1].starting_address, 2011)
 
-        # The identity fields are only asked for once per connection, so they
-        # are blocked out separately rather than riding along every cycle.
+        # The identity fields go to the startup list, asked once per connection.
         startup_registers = device.get_startup_registers()
         self.assertEqual(len(startup_registers), 2)
         self.assertEqual(startup_registers[0].starting_address, 100)
@@ -267,11 +265,10 @@ class TestBluettiDevice(unittest.TestCase):
         )
 
     def test_pack_count_leaves_the_cycle_only_when_slots_can_be_walked(self):
-        # The installed pack count only changes when someone swaps a pack, and
-        # a cycle that is not walking the slots has no other use for it, so it
-        # stops paying for a request of its own every cycle. A profile that
-        # declares pack fields but no slots cannot walk them at all, so there
-        # the count stays in the cycle.
+        # A cycle that is not walking the slots has no other use for the
+        # installed pack count, so it stops paying for a request of its own. A
+        # profile that declares pack fields but no slots cannot walk them at
+        # all, so there the count stays in the cycle.
         fields = [
             UIntField(FieldName.BATTERY_SOC, 43),
             UIntField(FieldName.PACK_NUM, 96),
@@ -415,9 +412,8 @@ class TestBluettiDevice(unittest.TestCase):
 class TestRequiresReadModifyWrite(unittest.TestCase):
     """Which writes a caller cannot build on its own.
 
-    A caller that only has a field name - the write script, which has to decide
-    how to build its writer before it has one - asks here, so the answer comes
-    from the field rather than from a list of names someone has to keep current.
+    A caller that only has a field name asks here, so the answer comes from the
+    field rather than from a list of names someone has to keep current.
     """
 
     STATES = {0x1234: (False, False), 0x2345: (True, False)}

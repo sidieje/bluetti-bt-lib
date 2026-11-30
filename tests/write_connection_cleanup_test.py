@@ -1,14 +1,9 @@
-"""Regression tests for the BLE cleanup in bluetti-write (audit finding H1).
+"""The BLE cleanup in bluetti-write.
 
-The script builds the BleakClient itself, so it owns the disconnect.  It used
-to disconnect only when ``reader.connect()`` returned false, which left the
-powerstation connected -- and therefore not advertising -- after a BleakError
-during setup, a failed write, a successful write, or any exception.
-
-The cleanup splits three ways: the reader stops its notification subscription,
-the writer clears its own state, and the script drops the client.  Neither
-library component drops a caller-supplied client, so the script has to do it on
-every path.
+The script builds the BleakClient itself, so it owns the disconnect: a station
+that stays connected stops advertising. Neither library component drops a
+caller-supplied client, so the script has to disconnect on every path -- setup
+errors, failed writes, successful writes and exceptions.
 """
 
 import io
@@ -164,9 +159,8 @@ class TestWriteConnectionCleanup(unittest.IsolatedAsyncioTestCase):
         self.assert_disconnected_once()
 
     async def test_bleak_error_during_setup_disconnects(self):
-        # The handler used to return without disconnecting even though
-        # client.connect() had already succeeded, so the branch leaked despite
-        # looking like it cleaned up.
+        # client.connect() has already succeeded by this point, so the branch
+        # has to drop the link even though the write never happened.
         READER_CONNECT_ERROR.value = bluetti_write.BleakError("notify failed")
         await self.run_write()
         self.assertNotIn("writer.write", self.events)

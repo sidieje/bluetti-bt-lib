@@ -89,8 +89,7 @@ def encrypted_reader(client=None) -> DeviceReader:
 
 # A signed pubkey is 64 bytes of key plus a 64 byte signature, and
 # verify_and_extract_signed_data() rejects anything else. These are the lengths
-# a truncated or padded frame really arrives with, and every one of them used to
-# raise ValueError out of the notification callback.
+# a truncated or padded frame really arrives with.
 MALFORMED_PUBKEY_LENGTHS = (0, 10, 127)
 
 
@@ -178,9 +177,8 @@ class TestKeyExchange(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(reader.handshake_failed)
 
     async def test_corrupt_frame_still_reaches_the_exchange(self):
-        # Issue #51 pins today's behaviour: a bad checksum is logged, but the
-        # frame is used anyway. This test exists to fail the day we decide to
-        # reject it, so that the change has to be a deliberate one.
+        # A bad checksum is logged but the frame is used anyway. This test pins
+        # that choice, so rejecting one has to be a deliberate change.
         reader = self.make_reader()
         frame = plaintext_frame(
             bytes([MessageType.CHALLENGE.value, 0]) + b"\x01\x02\x03\x04"
@@ -196,9 +194,8 @@ class TestKeyExchange(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(reader.client.writes), 1)
 
     async def test_repeated_frame_is_answered_once(self):
-        # Before the dedupe, an AP300 re-delivered 3 distinct pubkeys 25 times.
-        # Answering a repeat twice is what leaves the peer sharing a secret with
-        # a key we threw away, after which it ignores every command.
+        # Answering a repeat twice leaves the peer sharing a secret with a key
+        # that has been thrown away, after which it ignores every command.
         reader = self.make_reader()
         frame = plaintext_frame(
             bytes([MessageType.CHALLENGE.value, 0]) + b"\x01\x02\x03\x04"
@@ -280,14 +277,11 @@ class TestHandshakeAbandoned(unittest.IsolatedAsyncioTestCase):
 class TestMalformedPeerPubkey(unittest.IsolatedAsyncioTestCase):
     """A malformed pubkey frame has to fail the handshake, not the callback.
 
-    ``msg_peer_pubkey()`` only ever caught ``InvalidSignature``, but the length
-    guard in ``verify_and_extract_signed_data()`` raises ``ValueError`` for any
-    frame that is not exactly 128 bytes, and a key that will not parse raises it
-    too. That escaped ``_notification_handler``, and bleak dispatches the
-    callback as a detached task: the exception was dropped, ``handshake_failed``
-    stayed clear, and the read sat out its timeout on a link that could never
-    carry a command -- strictly worse than the signature path, which at least
-    reports a failure.
+    ``verify_and_extract_signed_data()`` raises ``ValueError`` for any frame
+    that is not exactly 128 bytes, and only ``InvalidSignature`` was caught.
+    bleak runs the callback as a detached task, so the exception was dropped
+    and the read sat out its timeout on a link that could never carry a
+    command.
     """
 
     async def test_a_malformed_pubkey_does_not_kill_the_callback(self):
@@ -312,9 +306,8 @@ class TestMalformedPeerPubkey(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(reader.handshake_failed)
 
     async def test_a_malformed_pubkey_drops_the_session(self):
-        # The session has to go with the failure. Keeping the keys would let
-        # the link carry on encrypting commands with a session the peer has no
-        # reason to still hold, which is why the signature path resets too.
+        # The session has to go with the failure: keeping the keys would let the
+        # link keep encrypting with a session the peer no longer holds.
         for length in MALFORMED_PUBKEY_LENGTHS:
             with self.subTest(payload_length=length):
                 reader = encrypted_reader()
@@ -331,7 +324,7 @@ class TestMalformedPeerPubkey(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_malformed_pubkey_names_the_reason(self):
         # Returning without a word would leave a stalled read with nothing
-        # naming the cause, which is how this went unnoticed in the field.
+        # naming the cause.
         for length in MALFORMED_PUBKEY_LENGTHS:
             with self.subTest(payload_length=length):
                 reader = encrypted_reader()
@@ -365,9 +358,9 @@ class TestMalformedPeerPubkey(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(reader.encryption.unsecure_aes_key)
 
     async def test_a_full_length_bad_signature_still_reports_a_bad_signature(self):
-        # The catch widened, the diagnosis must not blur: 128 bytes of garbage
-        # reaches the crypto and comes back InvalidSignature, which has no
-        # message of its own to log.
+        # InvalidSignature carries no message of its own, so the log falls back
+        # to "bad signature". Widening the catch to ValueError must not swallow
+        # that diagnosis.
         reader = encrypted_reader()
         frame = encrypted_frame(
             reader.encryption,
@@ -416,9 +409,9 @@ class TestMalformedPeerPubkey(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(reader.encryption.my_privkey)
 
     async def test_reader_and_writer_fail_the_same_way(self):
-        # Two handlers over two code paths, one defect. The writer owns an extra
-        # event and a ready flag, but the outcome the caller depends on -- a
-        # failed handshake and no session left behind -- has to be identical.
+        # The writer has its own handler, an extra event and a ready flag, but
+        # the outcome the caller depends on -- a failed handshake and no session
+        # left behind -- has to match the reader's.
         reader = encrypted_reader()
         writer = DeviceWriter(
             WriteCapturingClient(),
@@ -448,10 +441,10 @@ class TestMalformedPeerPubkey(unittest.IsolatedAsyncioTestCase):
 
 class TestRepeatedPeerPubkey(unittest.TestCase):
     """Stations retry their pubkey until they see our answer, and the Apex 300
-    re-delivers each pubkey frame several times. Each repeat must not make a new
-    keypair: the peer shares a secret with whichever key it accepted, so a later
-    keypair leaves the two ends agreeing on different keys and the device stops
-    answering every command."""
+    re-delivers each frame several times. A repeat must not make a new keypair:
+    the peer shares a secret with whichever key it accepted, so a later keypair
+    leaves the two ends on different keys and the device stops answering.
+    """
 
     @staticmethod
     def peer_key() -> ec.EllipticCurvePublicKey:
@@ -540,10 +533,9 @@ class TestEncryptionReset(unittest.TestCase):
 
 
 class TestChecksum(unittest.TestCase):
-    """Issue #51: verify_checksum() logged "Checksum error!" and then logged
-    "Checksum OK" for the same frame, and returned nothing, so every caller read
-    a clean verification out of a frame that had failed. This covers the report;
-    whether a mismatching frame should be rejected at all is still open."""
+    """verify_checksum() only reports a mismatch, it does not reject the frame.
+    These cover the log line; whether a bad frame should be rejected at all is
+    still open."""
 
     @staticmethod
     def challenge_frame(body: bytes = b"\x01\x02") -> bytes:
@@ -571,7 +563,7 @@ class TestChecksum(unittest.TestCase):
         with self.assertLogs(encryption_mod._LOGGER, level="ERROR") as logs:
             self.assertFalse(message.verify_checksum())
 
-        # The misleading success line is what made the failure invisible.
+        # A failure must not also log the success line.
         self.assertEqual(len(logs.output), 1)
         self.assertNotIn("Checksum OK", logs.output[0])
 

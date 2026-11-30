@@ -1,9 +1,8 @@
 """Regression tests for the readall dump parser.
 
-The readall file format changed when the read blocks went from 50 registers
-starting at register 1 to 10 registers starting at register 0. The parser kept
-its old assumptions, which shifted every decoded field by one register, and
-nothing caught it because no test built a dump. These tests build dumps exactly
+The read blocks went from 50 registers starting at register 1 to 10 registers
+starting at register 0, and the parser kept assuming the old layout, which
+shifted every decoded field by one register. These tests build dumps exactly
 the way ``bluetti-readall`` writes them.
 """
 
@@ -113,10 +112,9 @@ class TestBuildRegisterMap(unittest.TestCase):
     def test_blocks_are_placed_by_key_and_not_by_order(self):
         """The key says where a block belongs, so the order says nothing.
 
-        json.load happens to keep the order a file lists its keys in, so a
-        dump written by bluetti-readall has always arrived in order here. A
-        hand-edited or re-serialised dump need not, and placing blocks by
-        their turn through the dictionary would quietly misplace them.
+        json.load keeps the order a file lists its keys in, so a dump written
+        by bluetti-readall has always arrived in order here. A hand-edited or
+        re-serialised dump need not.
         """
         registers_map = build_register_map({"20": "0304", "0": "0102", "10": "0506"})
         self.assertEqual(registers_map[0:2], b"\x01\x02")
@@ -137,9 +135,8 @@ class TestBuildRegisterMap(unittest.TestCase):
     def test_empty_block_is_still_a_whole_block(self):
         """An empty block is a whole block.
 
-        Padding it with less than a block used to shrink the map and slide
-        every later block down, which is why the map is checked for length as
-        well as for the offset after the gap.
+        Padding it with less than a block shrinks the map, which is why the map
+        is checked for length as well as for the offset after the gap.
         """
         registers_map = build_register_map({"0": "0102", "10": "", "20": "0304"})
         self.assertEqual(len(registers_map), FULL_REGISTER_MAP_SIZE)
@@ -170,11 +167,7 @@ class TestParseReadall(unittest.TestCase):
         self.assertEqual(parsed[FieldName.DEVICE_TYPE.value], "AC70")
 
     def test_ordinary_register_is_decoded(self):
-        """A field decodes to the value written at its own register.
-
-        Reading the map from register 1 instead of 0 shifted every field down
-        by one register, so the SOC read the word before the one that was set.
-        """
+        """A field decodes to the value written at its own register."""
         for dump in (_v1_dump(), _v2_dump()):
             with self.subTest(iotVersion=dump.iotVersion):
                 parsed, error = parse_readall(dump)
@@ -200,9 +193,7 @@ class TestParseReadall(unittest.TestCase):
 
         readall writes an empty string for a read that answered with nothing,
         and a key can be absent from the file altogether. Either way the
-        registers after it belong at their own addresses, and pulling them
-        down a block is the same class of fault as reading the map from the
-        wrong starting register.
+        registers after it belong at their own addresses.
         """
         for missing, label in (("", "empty"), (None, "absent")):
             with self.subTest(block=label):

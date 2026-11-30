@@ -7,18 +7,16 @@ class PulseSwitchField(SwitchField):
     """A switch whose state sits in one register and is driven by a fixed pulse
     written to another.
 
-    The Apex 300's standby is why this exists. Register 174 reports whether the
-    station is asleep, but nothing has ever answered a write to it, while the
-    only write known to move the state is 2 to 2013 - and that write toggles the
-    station whichever way it is asked, so the value it carries says nothing
-    about the state being asked for. A plain SwitchField cannot describe that
-    pair: the register it reads is not the register it writes.
+    The Apex 300's standby is the case: register 174 reports whether the station
+    is asleep but nothing has ever answered a write to it, and the only write
+    known to move the state is 2 to 2013 -- which toggles whichever way it is
+    asked, so the value carries no direction. A SwitchField cannot describe
+    that pair, since the register it reads is not the register it writes.
 
     ``on_bit`` is the bit of the read word that says the switch is on, because
-    these words carry other state as well: an awake Apex 300 reads 0 at 174 and
-    8 once it is in standby, and the same word is expected to hold other flags.
-    Any word with that bit clear reads as off, so a word that grows new bits
-    still reports the standby state rather than going unknown.
+    the word carries other state too: an awake Apex 300 reads 0 at 174 and 8 in
+    standby. Any word with the bit clear reads as off, so new bits do not make
+    the state unknown.
     """
 
     def __init__(

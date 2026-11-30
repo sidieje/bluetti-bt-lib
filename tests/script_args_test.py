@@ -1,9 +1,8 @@
-"""Regression tests for the command line switches (audit finding M4).
+"""Regression tests for the command line switches.
 
 ``type=bool`` made argparse hand back ``bool(value)``, so every value was
 truthy: ``-e False`` meant encryption, and ``--on False`` switched the field
-*on*.  The switches are ``store_true`` now, which also means ``--on``/``--off``
-no longer demand a value that used to be parsed and thrown away.
+*on*. The switches are ``store_true``, so they take no value at all.
 """
 
 import io
@@ -54,7 +53,7 @@ class TestWriteArgs(ScriptCase):
         write.assert_called_once_with(MAC, "EB3A", False, "ctrl_ac", False)
 
     def test_on_no_longer_accepts_a_value(self):
-        # "False" used to be parsed as True, so asking for off got on.
+        # bool("False") is True, so a value-taking --on could never ask for off.
         with self.assertRaises(SystemExit):
             self.run_write(["--on", "False", "ctrl_ac"])
 

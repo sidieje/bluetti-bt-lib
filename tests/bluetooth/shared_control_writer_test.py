@@ -1,9 +1,8 @@
 """Read-modify-write of a shared state word, on a device nobody has heard of.
 
-The Charger 2 is the only station whose two controls share a state word today,
-and the writer used to name it to find out. These tests drive the same code
-through a made-up profile, so the read-modify-write can only work the way it is
-meant to: by asking the field.
+The Charger 2 is the only station whose two controls share a state word, and
+the writer used to name it to find out. Driving the code through a made-up
+profile means it can only work by asking the field.
 """
 
 import asyncio

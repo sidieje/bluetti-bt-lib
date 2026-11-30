@@ -1,11 +1,10 @@
 """Interpreter control flow is not a link fault.
 
-The connect and read bodies used to end in ``except BaseException``, which also
-caught KeyboardInterrupt and SystemExit (reported as a failed connection, and
-the process kept running) and GeneratorExit (whose handler then awaited
-teardown, turning the shutdown into "coroutine ignored GeneratorExit"). They
-now catch ``Exception``; asyncio.CancelledError keeps its own handler, because
-cancelling a task *is* expected here and does need the cleanup.
+KeyboardInterrupt, SystemExit and GeneratorExit must not be reported as a
+failed connection, and a handler that awaits teardown during GeneratorExit
+turns shutdown into "coroutine ignored GeneratorExit". asyncio.CancelledError
+keeps its own handler: cancelling a task *is* expected here and does need the
+cleanup.
 """
 
 import asyncio
@@ -67,8 +66,8 @@ class ReaderConnectTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(station.is_connected)
 
     async def test_closing_a_live_connect_does_not_ignore_generator_exit(self):
-        """The shutdown that used to raise: close a connect() that is
-        suspended inside the guarded body, as discarding its task does."""
+        """Close a connect() suspended inside the guarded body, which is what
+        discarding its task does."""
         reader, station = self._reader()
         station.start_notify = AsyncMock(side_effect=_never_resumes)
         connect = reader.connect()
@@ -137,9 +136,8 @@ class WriterConnectTests(unittest.IsolatedAsyncioTestCase):
                 writer._await_handshake.side_effect = err
                 with self.assertRaises(err):
                     await writer.connect()
-                # Deliberate: the teardown that used to run here is an await
-                # inside an interruption, which is what corrupted the
-                # shutdown. A caller that catches these closes the link.
+                # Deliberate: nothing awaits during the interruption, so the
+                # link is left for the caller that catches these to close.
                 self.assertFalse(writer._connected)
                 self.assertTrue(station.is_connected)
 

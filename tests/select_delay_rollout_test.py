@@ -3,11 +3,9 @@ import unittest
 from bluetti_bt_lib.devices import DEVICES
 from bluetti_bt_lib.fields import SelectField
 
-# SelectField used to carry a longer verification delay of its own because the
-# old write check was a single read-back after a fixed pause. The writer now
-# retries the read-back across a window, which covers a station that is slow to
-# reflect a select, so a select only declares a delay when its profile has a
-# specific reason to.
+# A select only declares a verification delay when its profile has a specific
+# reason to: the writer retries the read-back across a window, which covers a
+# station that is slow to reflect a select.
 
 
 class TestSelectDelayRollout(unittest.TestCase):

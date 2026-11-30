@@ -4,7 +4,7 @@ from bluetti_bt_lib.devices.el100v2 import EL100V2
 from bluetti_bt_lib.enums import WorkingModeV2
 from bluetti_bt_lib.fields import OneWaySwitchField, SelectField, SwitchField
 
-# Selects the device is slow to reflect back after a write.
+# Selects whose value the station is slow to reflect back after a write.
 SLOW_SELECTS = (
     "ctrl_eco_time_mode_dc",
     "ctrl_eco_time_mode_ac",
@@ -58,17 +58,15 @@ class TestEL100V2(unittest.TestCase):
         self.assertFalse(any(f.address == 105 for f in self.device.fields))
 
     def test_ac_output_voltage_is_at_1431(self):
-        # 1511 tracks the grid input on this family: on a live EL100 V2 it
-        # equalled ac_input_voltage (1314) and moved with it when the grid
-        # voltage changed. The real AC output is 1431.
+        # 1511 tracks the grid input on this family: it equals
+        # ac_input_voltage (1314) and moves with it. The real AC output is 1431.
         self.assertEqual(self._field("ac_output_voltage").address, 1431)
         self.assertFalse(any(f.address == 1511 for f in self.device.fields))
 
     def test_power_off_is_a_one_way_switch_on_2013(self):
-        # 2013 is the register the Elite V2 sleep control pulses, and this model
-        # has no standby, so the only thing the word does here is shut the
-        # station down: there is no state to read back and no word that turns it
-        # back on.
+        # 2013 is the word the Elite V2 sleep control pulses. This model has no
+        # standby, so here the word only shuts the station down: nothing to
+        # read back, and no word that turns it back on.
         off = self._field("ctrl_power_off")
         self.assertIsInstance(off, OneWaySwitchField)
         self.assertEqual(off.address, 2013)
@@ -76,8 +74,8 @@ class TestEL100V2(unittest.TestCase):
         self.assertIs(off.parse(b"\x00\x00"), False)
 
         command = self.device.build_write_command("ctrl_power_off", True)
-        # 1 is the word an owner confirmed on an Elite 100 V2; the 2 the Apex
-        # 300 answers with is taken at 2013 on this model and does nothing.
+        # 1 shuts the station down. The 2 the Apex 300 answers with is accepted
+        # at 2013 here but does nothing.
         self.assertEqual((command.address, command.value), (2013, 1))
 
     def test_power_off_off_builds_no_command(self):

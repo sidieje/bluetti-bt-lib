@@ -38,9 +38,8 @@ class DeafMock(ClientMockNoEncryption):
 class OnDemandDeafMock(ClientMockNoEncryption):
     """Answers every request while ``deaf`` is false, then drops every one.
 
-    A test of who owns a cycle needs the abort to land on a chosen read rather
-    than on a chosen request number, and the numbering of a whole poll -- with
-    its retries and its reconnects -- is awkward to predict.
+    A flag rather than a request number, because the numbering of a poll
+    depends on its retries and reconnects.
     """
 
     def __init__(self) -> None:
@@ -55,11 +54,7 @@ class OnDemandDeafMock(ClientMockNoEncryption):
 
 
 class FlakyMock(ClientMockNoEncryption):
-    """Answers every request, but the ones numbered in late_at arrive slowly.
-
-    A station that is about to go quiet usually answers late first, and the
-    reader is meant to notice that.
-    """
+    """Answers every request, but the ones numbered in late_at arrive slowly."""
 
     def __init__(self, late_at: set[int], delay: float) -> None:
         super().__init__()
@@ -76,10 +71,10 @@ class FlakyMock(ClientMockNoEncryption):
 
 
 class TruncatedMock(ClientMockNoEncryption):
-    """Answers the requests numbered in truncated_at with a frame that stops
-    short of its CRC."""
+    """Answers the requests numbered in at with a frame that stops short of its
+    CRC."""
 
-    #: which requests to mangle, set by subclasses that answer differently
+    #: False to answer with a valid frame that does not match the request
     truncate = True
 
     def __init__(self, at: set[int]) -> None:
@@ -102,8 +97,7 @@ class TruncatedMock(ClientMockNoEncryption):
             await self._callback(char_specifier, frame[: len(frame) - 3])
             return
 
-        # A valid frame, just not one that answers this request: it covers more
-        # registers than were asked for, so the reader discards it.
+        # A valid frame for a wider range than asked, so the reader discards it.
         await self._callback(
             char_specifier, self._frame(request[0], address, quantity + 4)
         )
@@ -147,10 +141,9 @@ class SplitStrayMock(StrayByteMock):
     """Junk in front of an answer whose last notification lands after the buffer
     is already as long as the answer.
 
-    This is the AC300 frame from the 30 Oct log: 21 bytes for a 21-byte answer,
-    head ``41 01 03 10``. The stray byte pushes the answer along, so the buffer
-    reaches the expected length one byte before the answer is complete, and the
-    reader used to throw the whole thing away at that moment.
+    The stray byte pushes the answer along, so the buffer reaches the expected
+    length before the answer is complete -- a frame the reader used to throw
+    away.
     """
 
     #: whether the last byte of the answer is sent at all
@@ -178,12 +171,7 @@ class SplitStrayMock(StrayByteMock):
 
 
 class StuckShiftMock(SplitStrayMock):
-    """A shifted answer whose tail never arrives.
-
-    The reader should keep the bytes it has rather than throw them away, and if
-    the tail really is lost, say so in terms of a frame that arrived out of
-    place instead of a frame that is not an answer at all.
-    """
+    """A shifted answer whose tail never arrives."""
 
     send_tail = False
 
@@ -191,8 +179,7 @@ class StuckShiftMock(SplitStrayMock):
 class RefusingMock(ClientMockNoEncryption):
     """Fails every write with a GATT protocol error.
 
-    This is what a station that refuses a request looks like to the reader, and
-    Bleak's own rendering of it is the (code, message) tuple it was built from.
+    This is what a station that refuses a request looks like to the reader.
     """
 
     def __init__(self, code: int = 0x0E) -> None:
@@ -217,8 +204,8 @@ class TestTimeoutLogging(unittest.IsolatedAsyncioTestCase):
     def fast_timing(self):
         """Shorten the waits a request that goes unanswered sits through.
 
-        A read is asked for twice, so a station that never answers would cost a
-        test that timeout twice over, plus the pause between the two asks.
+        A read is asked for twice, so an unanswered read costs a test two
+        timeouts plus the pause between them.
         """
         with patch.object(
             device_reader, "RESPONSE_TIMEOUT_SECONDS", FAST_TIMEOUT_SECONDS
@@ -302,8 +289,8 @@ class TestTimeoutLogging(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.levels(logs, "No valid response"), [logging.DEBUG])
 
     async def test_a_station_that_sends_nothing_says_so(self):
-        # "No valid response" used to be the whole story, which left a station
-        # that went quiet indistinguishable from one that answered garbage.
+        # A station that went quiet has to be told apart from one that answered
+        # garbage.
         reader = self.make_reader(DeafMock({2, 3}))
 
         with self.fast_timing():
@@ -378,10 +365,9 @@ class TestTimeoutLogging(unittest.IsolatedAsyncioTestCase):
 
     # A read the writer does on its own behalf -- a read-back, or the
     # read-modify-write of a shared register -- is not a polling cycle, so it
-    # must not own the abort streak. Both directions matter: consuming a
-    # pending abort hands the next poll a clean slate and hides a station that
-    # fails every cycle, and recording an abort of its own blames the next poll
-    # for a fault it never had.
+    # must not own the abort streak. Consuming a pending abort hides a station
+    # that fails every cycle; recording an abort of its own blames the next
+    # poll for a fault it never had.
 
     async def test_a_read_for_the_writer_does_not_eat_a_pending_abort(self):
         ble_mock = OnDemandDeafMock()
@@ -443,9 +429,8 @@ class TestTimeoutLogging(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(reader._cycle_aborted)
 
     async def test_each_read_for_the_writer_gets_its_own_counters(self):
-        # The writer reads twice in a row sometimes -- the current values, then
-        # the read-back -- and each is a measurement window of its own, so the
-        # second must not inherit the counters of the first.
+        # The writer sometimes reads twice in a row -- current values, then the
+        # read-back -- and each is a measurement window of its own.
         ble_mock = OnDemandDeafMock()
         ble_mock.add_r_int(36, 1)
         ble_mock.add_r_int(37, 1)
@@ -528,11 +513,6 @@ class TestTimeoutLogging(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Discarding response that does not match", self.joined(logs))
 
     async def test_an_answer_split_across_notifications_after_junk_is_recovered(self):
-        # The 30 Oct AC300 log: "the station sent 21 bytes that are not an answer
-        # to this request (410103100017000000000000)" for a 21-byte answer. The
-        # 0x41 is the stray byte, so the answer behind it was one byte short of
-        # landing when the buffer hit the expected length - and the reader threw
-        # away a frame that was about to become valid.
         reader = self.make_reader(SplitStrayMock({2}))
 
         with self.fast_timing():
@@ -546,9 +526,8 @@ class TestTimeoutLogging(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Discarding response that does not match", self.joined(logs))
 
     async def test_a_shifted_answer_that_never_finishes_says_so(self):
-        # Keeping the bytes is only half the job: if the tail really is lost, the
-        # abort has to say the answer arrived out of place, which is a different
-        # fault from a frame that answers nothing.
+        # If the tail really is lost, the abort says the answer arrived out of
+        # place, which is a different fault from a frame that answers nothing.
         reader = self.make_reader(StuckShiftMock({2, 3}))
 
         with self.fast_timing():
@@ -560,10 +539,8 @@ class TestTimeoutLogging(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("are not an answer to this request", self.joined(logs))
 
     async def test_a_refused_request_is_said_plainly_once(self):
-        # The 30 Oct AC300 log repeated "Bleak error: (<BleakGATTProtocolError
-        # Code.UNLIKELY_ERROR: 14>, 'GATT Protocol Error: Unlikely Error')"
-        # every poll for one fault: unreadable, alarming, and not news after
-        # the first time.
+        # Bleak renders a protocol error as a nested enum-and-message tuple,
+        # which is unreadable, alarming, and not news after the first time.
         reader = self.make_reader(RefusingMock())
 
         with self.fast_timing():

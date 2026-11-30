@@ -5,23 +5,21 @@ from bluetti_bt_lib.devices import AP300, EL100V2, EL100mini, EL200V2, EL300
 from bluetti_bt_lib.fields import OneWaySwitchField
 
 # The Apex 300 shares the Elite V2 register map, so its profile is a copy of
-# the EL100V2 layout apart from the one register recorded below. An owner's
-# Apex 300 reads 0 at 2008 while the app shows grid charging enabled, and a
-# write does not come back in the read-back; the same register works on their
-# EL100 V2, so the register is right and the model is the exception.
+# the EL100V2 layout apart from the one register recorded below: 2008 reads 0
+# even when the app shows grid charging enabled, and a write does not come
+# back. The same register works on the Elite 100 V2.
 GRID_CHARGE_SWITCH = "ctrl_grid_charge_on"
 EL100V2_ONLY_DIFFERENCE = (GRID_CHARGE_SWITCH, 2008, 1)
 # The standby switch reads its state from 174 and pulses 2 to 2013. It belongs
-# to the Apex 300 alone among the portables: an Elite 200 V2 owner traced the
-# official integration's sleep switch to 2013, but the Elite 100 V2 has no sleep
-# switch in its app, so the Apex 300 is the unit that could be asked.
+# to the Apex 300 alone among the portables: the official integration's sleep
+# switch was traced to 2013 on an Elite 200 V2, but the Elite 100 V2 has no
+# sleep switch in its app, so the Apex 300 is where it was confirmed.
 SLEEP_SWITCH = ("ctrl_sleep_mode", 174, 1)
 AP300_ONLY_REGISTERS = {SLEEP_SWITCH}
 # The power-off switch is not a difference between the two: the Elite 100 V2 and
-# the Elite 100 mini carry the same one. The Apex 300 carries it beside the
-# standby switch above because the app lets the owner choose between the two
-# actions when powering the unit off, and nothing on the station says which way
-# that choice is set.
+# the Elite 100 mini carry the same one. It stays beside the standby switch
+# because the app's Sleep mode setting decides whether standby operates, and
+# nothing on the station reports that setting.
 # What the Elite 100 V2 has that the Apex 300 does not.
 EL100V2_ONLY_REGISTERS = {EL100V2_ONLY_DIFFERENCE}
 
@@ -46,12 +44,9 @@ class TestAP300(unittest.TestCase):
         self.assertEqual(ap300 - reference, AP300_ONLY_REGISTERS)
 
     def test_the_sleep_switch_reads_174_and_pulses_2_to_2013(self):
-        # Sweeping the registers while standby was switched by hand on 5 Nov left
-        # 174 as the word that says whether the station is asleep: 0 awake, 8 in
-        # standby, and back again in the run that switched standby off. The write
-        # that moves it is 2 to 2013, which toggles whichever way it is asked, so
-        # the switch sends the same pulse for on and for off and reads the result
-        # back from 174.
+        # 174 is the standby state: 0 awake, 8 in standby. The write that moves
+        # it is 2 to 2013, a toggle, so the switch sends the same pulse for on
+        # and for off and reads the result back from 174.
         device = AP300()
         field = next(f for f in device.fields if f.name == "ctrl_sleep_mode")
         self.assertEqual((field.address, field.write_address), (174, 2013))
@@ -80,10 +75,7 @@ class TestAP300(unittest.TestCase):
                 self.assertIsNone(device.build_write_command("ctrl_sleep_mode", value))
 
     def test_the_shut_down_switch_sends_1_where_the_standby_switch_pulses_2(self):
-        # Both controls write 2013, so what keeps them apart is the word. The
-        # app offers the owner a choice between the two actions when the unit is
-        # powered off and nothing on the station reports which way that choice is
-        # set, so both stay on the profile rather than one control guessing.
+        # Both controls write 2013, so what keeps them apart is the word.
         device = AP300()
         off = next(f for f in device.fields if f.name == "ctrl_power_off")
         self.assertIsInstance(off, OneWaySwitchField)
@@ -93,8 +85,7 @@ class TestAP300(unittest.TestCase):
         self.assertEqual((command.address, command.value), (2013, 1))
         self.assertIsNone(device.build_write_command("ctrl_power_off", False))
 
-        # Adding the switch did not move the standby pulse: it is still the same
-        # 2 whichever way it is asked to go.
+        # The standby pulse is the same 2 whichever way it is asked to go.
         for state in (True, False):
             with self.subTest(state=state):
                 pulse = device.build_write_command("ctrl_sleep_mode", state)
@@ -122,12 +113,10 @@ class TestAP300(unittest.TestCase):
         self.assertNotIn("ctrl_power_off", sensors)
 
     def test_the_flag_word_at_124_is_left_off_the_profile(self):
-        # The sweep that found 174 also found 124: 0x0800 awake, 0x2800 in
-        # standby, and back again when standby was switched off. It is not
-        # reported, because the word answers for more than the standby state -
-        # it read 0x0802 with the AC inverter on and 0x0806 with the AC and DC
-        # inverters on - so it stays off the profile rather than being decoded
-        # bit by bit.
+        # 124 tracks standby too (0x0800 awake, 0x2800 in standby), but the word
+        # answers for more than standby - 0x0802 with the AC inverter on, 0x0806
+        # with AC and DC on - so it stays off the profile rather than being
+        # decoded bit by bit.
         device = AP300()
         self.assertNotIn("standby_flags", [f.name for f in device.fields])
         for block in device.get_polling_registers():

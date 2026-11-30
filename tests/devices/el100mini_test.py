@@ -18,9 +18,8 @@ class TestEL100mini(unittest.TestCase):
 
     def test_power_off_is_a_one_way_switch_on_2013(self):
         # Like the Elite 100 V2, this model has no standby, so 2013 only shuts
-        # it down: there is no state to read back and no word that turns it back
-        # on. The control is shared with the Elite 100 V2, whose 1 was confirmed
-        # on hardware, so it was not swept here.
+        # it down: no state to read back and no word that turns it back on. The
+        # word is inherited from the Elite 100 V2, which shares the control.
         off = self._field("ctrl_power_off")
         self.assertIsInstance(off, OneWaySwitchField)
         self.assertEqual(off.address, 2013)

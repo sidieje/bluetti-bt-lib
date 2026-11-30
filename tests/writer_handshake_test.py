@@ -128,12 +128,10 @@ class TestStandaloneKeyExchange(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.writer.handshake_failed)
 
     async def test_a_bad_checksum_does_not_derail_the_exchange(self):
-        # verify_checksum() only logs, and it cannot raise for any frame that
-        # reaches the handler: both of its call sites sit behind
-        # is_pre_key_exchange(), which guarantees a two byte checksum field, and
-        # memoryview slicing clamps rather than raising. A bad checksum is not
-        # treated as a protocol failure either -- the library does not trust its
-        # own checksum (M1) and neither does the reader.
+        # verify_checksum() only logs, and it cannot raise for a frame that
+        # reaches the handler: its call sites sit behind is_pre_key_exchange(),
+        # which guarantees a two byte checksum field. Nothing rejects a frame
+        # over its checksum, here or in the reader.
         frame = bytearray(challenge())
         frame[-2:] = b"\x00\x00"
 
@@ -216,8 +214,8 @@ class TestStandaloneKeyExchange(unittest.IsolatedAsyncioTestCase):
         await self.station.callback(0, bytearray(challenge()))
 
         # A challenge on its own is not a session, so this attempt is still
-        # waiting: it must not have inherited the previous failure, and it
-        # must have re-subscribed and answered on the new link.
+        # waiting: it must not have inherited the previous failure, and the one
+        # recorded reply is the new link answering.
         self.assertFalse(second.done())
         self.assertFalse(self.writer.handshake_failed)
         self.assertEqual(len(self.station.written), 1)
@@ -231,8 +229,7 @@ class TestEncryptedChannelReExchange(unittest.IsolatedAsyncioTestCase):
 
     The frames are driven as a whole sequence rather than one per test: the
     peer pubkey is verified against the IV that answering a challenge refreshes,
-    so a challenge the writer ignores leaves the next pubkey looking like it
-    carries a bad signature. Only the sequence shows that.
+    so ignoring a challenge leaves the next pubkey looking badly signed.
     """
 
     # The peer's side of the exchange. Its signing key is well-known and lives
@@ -273,8 +270,7 @@ class TestEncryptedChannelReExchange(unittest.IsolatedAsyncioTestCase):
         """Stand in for the signature check, recording the IV it used.
 
         The station signs with a key whose counterpart lives in the library, so
-        a test cannot produce a signature the real check accepts. What matters
-        here is which IV the check was handed.
+        a test cannot produce a signature the real check accepts.
         """
         agreed = self.peer_pubkey_bytes if pubkey_bytes is None else pubkey_bytes
 
@@ -349,9 +345,8 @@ class TestEncryptedChannelReExchange(unittest.IsolatedAsyncioTestCase):
         await self.finish_exchange()
 
         await self.deliver(self.encrypt(challenge(self.SEED_B)))
-        # A signature the station cannot back up: the session is unusable, and
-        # leaving it in place would have the writer encrypt commands with keys
-        # the peer no longer holds.
+        # A signature the station cannot back up: the session is unusable and
+        # must not stay in place for the writer to encrypt commands with.
         await self.deliver(
             self.encrypt(kex_frame(PEER_PUBKEY, bytes([1]) * 64 + bytes(64)))
         )
@@ -367,16 +362,14 @@ class TestEncryptedChannelReExchange(unittest.IsolatedAsyncioTestCase):
         """A correctly encrypted PEER_PUBKEY carrying no room for a pubkey.
 
         Only the payload is wrong: the frame is well formed, checksummed and
-        encrypted with the session key, so it reaches msg_peer_pubkey() and
-        fails inside it.
+        encrypted with the session key, so it fails inside msg_peer_pubkey().
         """
         return self.encrypt(kex_frame(PEER_PUBKEY, bytes(payload_len)))
 
     async def test_a_malformed_pubkey_drops_the_session(self):
         # msg_peer_pubkey() caught InvalidSignature but not the ValueError that
         # verify_and_extract_signed_data() raises for a frame that is not
-        # exactly 128 bytes. It escaped this callback, bleak lost it, and the
-        # writer kept waiting for keys that could no longer arrive.
+        # exactly 128 bytes; bleak lost it and the writer waited for nothing.
         for length in MALFORMED_PUBKEY_LENGTHS:
             with self.subTest(payload_length=length):
                 # A writer per length: the first one has its session dropped.
@@ -453,8 +446,7 @@ class TestEncryptedChannelReExchange(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_writer_answers_a_fresh_challenge_after_a_malformed_pubkey(self):
         # Failing the handshake is not the end of the handler: reset() drops the
-        # unsecure key along with the session, so the station opens the next
-        # exchange in the clear, and that is the recovery path.
+        # unsecure key too, so the station opens the next exchange in the clear.
         await self.deliver(challenge(self.SEED_A))
         await self.deliver(self.malformed_pubkey(127))
         self.assertTrue(self.writer.handshake_failed)
@@ -596,10 +588,8 @@ class TestEncryptedChannelReExchange(unittest.IsolatedAsyncioTestCase):
         await self.finish_exchange(self.other_peer_pubkey_bytes)
         self.assertTrue(await reconnect)
 
-        # One subscription at a time: the old one is dropped with the link it
-        # belonged to, so a reconnect never leaves two handlers on the client.
-        # The station starts already connected, so the first connect() opens no
-        # link of its own.
+        # One subscription at a time: the old one goes with the link it belonged
+        # to. The station starts connected, so the first connect() opens no link.
         self.assertEqual(
             self.station.events,
             [
@@ -656,9 +646,9 @@ class TestEncryptedChannelReExchange(unittest.IsolatedAsyncioTestCase):
             await self.writer._mark_disconnected()
 
         # A failed unsubscribe is cleanup, not a reason to keep a dead link
-        # open, so the disconnect still goes ahead. The failure is recorded
-        # rather than swallowed: a backend that holds notification state across
-        # a disconnect is the one that would later refuse a fresh subscription.
+        # open. The failure is recorded rather than swallowed: a backend that
+        # holds notification state across a disconnect is the one that would
+        # later refuse a fresh subscription.
         self.assertFalse(self.station.is_connected)
         self.assertFalse(self.writer.has_notifier)
         self.assertFalse(self.writer._owns_notifier)

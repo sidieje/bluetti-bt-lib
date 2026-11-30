@@ -6,18 +6,16 @@ from bluetti_bt_lib.fields import FieldName, OneWaySwitchField
 
 class TestOneWaySwitchField(unittest.TestCase):
     def setUp(self):
-        # Shaped like the Elite 100 V2's power off: the word to send is 2 to
-        # 2013, which answers 0 while the station is up and says nothing about
-        # a switch whose whole job is the moment of leaving.
+        # Shaped like the Elite 100 V2's power off: word 2 to 2013, a register
+        # that reads 0 while the station is up and says nothing about the switch.
         self.field = OneWaySwitchField(
             FieldName.CTRL_POWER_OFF, 2013, action_value=2
         )
 
     def test_it_reports_off_whatever_the_register_holds(self):
-        # There is no state behind the switch: a station still answering has
-        # not been switched off, and one that has is no longer answering. A
-        # BoolField would answer None for every word that is not 0 or 1, and the
-        # field would be dropped from the poll as unparseable.
+        # There is no state behind the switch: a station that is still answering
+        # has not been switched off. A BoolField would answer None for any word
+        # that is not 0 or 1 and get the field dropped from the poll.
         for word in (0x0000, 0x0001, 0x0002, 0x8008, 0xFFFF):
             with self.subTest(word=hex(word)):
                 self.assertIs(self.field.parse(struct.pack("!H", word)), False)

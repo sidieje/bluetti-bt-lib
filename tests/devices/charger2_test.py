@@ -237,7 +237,7 @@ class TestCharger2(unittest.TestCase):
                 )
 
     def test_reverse_charging_top_up_power(self):
-        # The app's Top-up -> Power setting: 100 W, then 150 W (26 Oct 2026).
+        # The app's Top-up -> Power setting: 100 W, then 150 W.
         name = FieldName.REVERSE_CHARGING_TOP_UP_POWER.value
         for hex_value, watts in (("0064", 100), ("0096", 150)):
             with self.subTest(register_value=hex_value):
@@ -252,8 +252,7 @@ class TestCharger2(unittest.TestCase):
 
     def test_top_up_power_reads_the_whole_word(self):
         # The app allows 100-800 W, so the value passes 255 and the high byte is
-        # in use: 800 W reads 0x0320, not 0x0020. 300 W is a setting an owner
-        # made in the app and read back through this library.
+        # in use: 800 W reads 0x0320, not 0x0020.
         name = FieldName.REVERSE_CHARGING_TOP_UP_POWER.value
         parsed = self.device.parse(15631, bytes.fromhex("0320"))
         self.assertEqual(parsed[name], 800)
@@ -261,8 +260,8 @@ class TestCharger2(unittest.TestCase):
         self.assertEqual(parsed[name], 300)
 
     def test_reverse_charging_states_seen_on_a_device(self):
-        # Five dumps from a Charger 2 on 26 Oct 2026, taken while the Bluetti
-        # app changed the mode. Pulse with the switch off has never been dumped.
+        # Words seen while the app changed the mode. Pulse with the switch off
+        # is a combination the app has never been seen producing.
         expected = {
             "0169": (True, ReverseChargingMode.TRICKLE),
             "0269": (True, ReverseChargingMode.PULSE),
@@ -362,9 +361,8 @@ class TestCharger2(unittest.TestCase):
 
     def test_battery_soc_outside_the_percent_range_is_dropped(self):
         # A 0xFFFF "not reported" word, a 101 from a station mid-update, or a
-        # block answer filed under the wrong register used to go out as a
-        # percentage. It is left out instead, which is what every other profile
-        # does with its SOC, and leaves the entity unknown rather than wrong.
+        # block answer filed under the wrong register is left out rather than
+        # reported as a percentage, as every other profile does with its SOC.
         for hex_value in ("0065", "012C", "5529", "FFFF"):
             with self.subTest(register_value=hex_value):
                 parsed = self.device.parse(15584, bytes.fromhex(hex_value))
@@ -389,10 +387,9 @@ class TestCharger2(unittest.TestCase):
         self.assertEqual((soc.min, soc.max), (common.min, common.max))
 
     def test_starter_battery_values_are_signed(self):
-        # Raw dumps from a Charger 2: 0x1760/0x030A while the alternator
-        # charges through it, 0xFCE0/0xFF9C while reverse charging feeds the
-        # starter battery. multiplier=-1 flips the raw polarity so the sign
-        # matches the other signed Charger 2 fields.
+        # The alternator charging through it reads 0x1760/0x030A, reverse
+        # charging back into the starter battery 0xFCE0/0xFF9C. multiplier=-1
+        # flips the raw polarity so the sign matches the other signed fields.
         cases = {
             (15540, "FCE0"): Decimal("8.00"),
             (15542, "FF9C"): Decimal("100"),

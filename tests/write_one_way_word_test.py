@@ -1,11 +1,10 @@
 """Tests for how bluetti-write drives a one-way switch.
 
 A one-way switch has no value of its own: the word it sends is a property of
-the field, so ``--on`` means "send the word" and the caller has nothing to
-choose. The script lets ``-v`` override that word so a model whose word has not
-been confirmed on hardware can be swept without a rebuild per candidate, and it
-prints the word and register it settled on, because the station's only reply to
-a power off is going away.
+the field, so ``--on`` means "send the word". ``-v`` overrides that word so a
+model whose word is unconfirmed can be swept without a rebuild per candidate.
+The script prints the register and word it settled on, because the station's
+only reply to a power off is going away.
 """
 
 import io

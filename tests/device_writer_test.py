@@ -131,10 +131,9 @@ class TestDeviceWriter(unittest.IsolatedAsyncioTestCase):
 
         self.ble_mock.start_notify = counting_start_notify
 
-        # The mock never completes the key exchange, so each connect()
-        # attempt fails at the handshake wait. Every attempt must still
-        # (re-)subscribe the notifier instead of trusting stale
-        # ownership state left over from the previous connection.
+        # The mock never completes the key exchange, so each connect() attempt
+        # fails at the handshake wait. Every attempt must still (re-)subscribe
+        # the notifier instead of trusting stale ownership state.
         writer = DeviceWriter(
             self.ble_mock,
             self.device,
@@ -367,9 +366,8 @@ class TestPulseSwitchWrite(unittest.IsolatedAsyncioTestCase):
         await self.reader.disconnect()
 
     async def test_a_request_that_matches_the_state_sends_no_pulse(self):
-        # Home Assistant retries a switch service call, and the old behaviour
-        # pulsed anyway: the station moved to the other state and the read-backs
-        # reported that change as a write that had not landed.
+        # Home Assistant retries a switch service call, so this is the common
+        # case; the old behaviour pulsed anyway.
         self.set_state(awake=True)
 
         result = await self.writer.write_verified(
@@ -400,9 +398,8 @@ class TestPulseSwitchWrite(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_verified_write_is_refused_while_the_state_is_unknown(self):
         # A pulse of unknown direction cannot deliver the state this API
-        # promises: it moves the station to whichever state it was not in, so a
-        # station already in the requested state would come back reporting the
-        # change it had just made as a write that had not landed.
+        # promises: a station already in the requested state would report the
+        # change it just made as a write that had not landed.
         async def no_answer(*_args, **_kwargs):
             return None
 
@@ -423,9 +420,8 @@ class TestPulseSwitchWrite(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("was not sent" in line for line in logs.output))
 
     async def test_a_plain_write_still_pulses_while_the_state_is_unknown(self):
-        # A plain write has never promised anything beyond sending the command,
-        # so it keeps the pulse rather than lose the control over a single
-        # failed read of a register the profile polls anyway.
+        # A plain write promises only that the command is sent, so it keeps the
+        # pulse rather than lose the control over one failed read.
         async def no_answer(*_args, **_kwargs):
             return None
 
@@ -510,8 +506,7 @@ class TestOneWaySwitchWrite(unittest.IsolatedAsyncioTestCase):
 
     async def test_turning_it_on_sends_the_word_and_asks_for_nothing_back(self):
         # A read-back would find the link down or answer from before the write,
-        # and either way a power off that had worked would be reported as a
-        # write that had not landed.
+        # either way making a power off that worked look like a failed write.
         result = await self.writer.write_verified(
             FieldName.CTRL_POWER_OFF.value, True
         )
@@ -585,10 +580,9 @@ class TestOneWaySwitchWrite(unittest.IsolatedAsyncioTestCase):
 class TestSlowStationIsReRead(unittest.IsolatedAsyncioTestCase):
     """The verification delay is a window, and the read-back is retried in it.
 
-    The AC300 tower applies a control write but only reflects it in its own
-    register some time later, by an amount that varies from write to write. A
-    single read-back after one fixed pause races that refresh and loses about
-    half the time, which reads as a failed write check.
+    The AC300 tower applies a control write but reflects it in its own register
+    only some time later, by an amount that varies from write to write, so a
+    single read-back after one fixed pause races that refresh.
     """
 
     WINDOW = DEFAULT_VERIFICATION_WINDOW_SECONDS
@@ -670,11 +664,9 @@ class TestSlowStationIsReRead(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.reads, 2)
 
     async def test_a_station_that_only_refreshes_near_the_end_is_confirmed(self):
-        # The AC300's UPS mode register has been seen to follow a write that
-        # landed after the previous 3.5s window had already given up, which Home
-        # Assistant reported as a value mismatch even though the setting had
-        # changed. A refresh past that mark but inside the current window must
-        # still be caught, so the lag sits just beyond 3.5s.
+        # The AC300's UPS mode register has been seen to follow a write after
+        # the previous 3.5s window had already given up, so a refresh just past
+        # that mark but inside the current window must still be caught.
         self.lag_station(3.7)
         self.client.add_r_int(150, 0)
 
@@ -700,9 +692,8 @@ class TestSlowStationIsReRead(unittest.IsolatedAsyncioTestCase):
 
 class TestEncryptionReadyWait(unittest.IsolatedAsyncioTestCase):
     async def test_verified_write_does_not_wait_out_the_whole_budget(self):
-        # A session that never becomes ready used to hold the polling lock
-        # until the entire write timed out, leaving the caller with a bare
-        # timeout and no explanation of why nothing was sent.
+        # A session that never becomes ready used to hold the polling lock until
+        # the whole write timed out, leaving the caller with a bare timeout.
         client = ClientMockNoEncryption()
         # A writer handed a reader has to share that reader's polling_lock, so
         # the fake carries one and the writer is built with it.
@@ -731,11 +722,9 @@ class TestEncryptionReadyWait(unittest.IsolatedAsyncioTestCase):
         self.assertLess(elapsed, 3.5)
 
     async def test_unverified_write_is_refused_without_a_session(self):
-        # An unverified write used to skip this wait entirely, so a writer
-        # attached without the reader's session encrypted with a fresh key-less
-        # session and put the result on the wire. A station ignores a command
-        # it cannot decrypt, so the caller was told the write succeeded while
-        # the setting never changed.
+        # An unverified write used to skip this wait, so a writer attached to a
+        # key-less session put the command on the wire. A station ignores what
+        # it cannot decrypt, and the caller was told the write had succeeded.
         client = ClientMockNoEncryption()
         reader_lock = asyncio.Lock()
         fake_reader = SimpleNamespace(
@@ -767,6 +756,5 @@ class TestEncryptionReadyWait(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(result)
         self.assertEqual(writes, 0)
-        # The log has to name the real reason; a bare failure is what made
-        # this take a hardware trace to find.
+        # The log has to name the real reason, not just report a failure.
         self.assertIn("Encryption session was not ready", "\n".join(logs.output))

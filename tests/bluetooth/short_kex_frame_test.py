@@ -5,12 +5,9 @@ frame that opens with the key exchange magic and is shorter than five bytes has
 an empty body and raises ``IndexError``. ``is_pre_key_exchange`` only compares
 the two-byte header, so such a frame reaches the property.
 
-The writer has caught this since 103c67a, which added
-``tests/writer_handshake_test.py::TestStandaloneHandshake::test_a_truncated_key_exchange_frame_does_not_kill_the_callback``.
-The reader is the twin that was missed, even though its own comment at the
-plaintext site records why it matters: bleak runs the callback as a detached
-task, so anything raised here is lost and the read sits out its timeout with
-nothing naming the cause.
+bleak runs the notification callback as a detached task, so anything raised
+there is lost: the read sits out its timeout with nothing naming the cause.
+Both the reader and the writer have to catch it.
 """
 
 import asyncio
@@ -34,8 +31,7 @@ def truncated_frames():
 
     The four byte frame is the interesting one: its checksum covers an empty
     body and is therefore valid, so it clears verify_checksum() and fails only
-    when the type byte is read. That keeps these tests about the truncation
-    rather than about the checksum.
+    when the type byte is read.
     """
     return {
         "magic only": bytearray(KEX_MAGIC),
@@ -64,8 +60,6 @@ class ShortFrameReaderMixin:
 
 class TestTruncatedPlaintextFrame(ShortFrameReaderMixin, unittest.IsolatedAsyncioTestCase):
     async def test_a_truncated_key_exchange_frame_does_not_kill_the_callback(self):
-        # Mirrors the writer's test of the same name: the reader has to survive
-        # a frame short enough to carry no type byte at all.
         for label, frame in truncated_frames().items():
             with self.subTest(label):
                 reader = self.make_reader()
@@ -105,8 +99,8 @@ class TestTruncatedPlaintextFrame(ShortFrameReaderMixin, unittest.IsolatedAsynci
 
 class TestTruncatedDecryptedFrame(ShortFrameReaderMixin, unittest.IsolatedAsyncioTestCase):
     async def test_a_truncated_frame_inside_the_session_does_not_kill_the_callback(self):
-        # The second reader site, reached once the session is up. It caught
-        # ValueError alone for the same reason the first one did.
+        # The second reader site, reached once the session is up, caught only
+        # ValueError.
         reader = self.make_reader()
         frame = encrypted_frame(reader.encryption, b"")
 
@@ -130,9 +124,8 @@ class TestMessageTypeRaisesIndexError(ShortFrameReaderMixin, unittest.IsolatedAs
     """Pins the exception the handlers have to catch.
 
     ``type`` raises IndexError rather than ValueError on an empty body, which is
-    the whole reason the handlers name two exception types. If ``type`` ever
-    learns to return a sentinel instead, these fail and the handlers can be
-    simplified deliberately rather than by accident.
+    why the handlers name two exception types. If that ever changes, these fail
+    and the handlers can be simplified deliberately.
     """
 
     def test_empty_body_raises_index_error(self):

@@ -61,8 +61,8 @@ class CountingSlotMock(SlotAwareMock):
 class SelectorSideEffectMock(SlotAwareMock):
     """A station whose reported pack count follows the slot it was last given.
 
-    Observed on an AC300: writing slot 4 into the selector leaves register 96
-    claiming four packs, so a walk that ends on the top slot changes what the
+    An AC300 leaves register 96 claiming four packs after slot 4 is written
+    into the selector, so a walk that ends on the top slot changes what the
     next cycle reads back.
     """
 
@@ -114,7 +114,7 @@ class TestPackSlots(unittest.IsolatedAsyncioTestCase):
         return await _read(device, ble_mock), ble_mock
 
     async def test_packs_do_not_have_to_start_at_slot_one(self):
-        # The reported case: an AC300 with the bottom slot empty.
+        # An AC300 with the bottom slot empty.
         data, ble_mock = await self._read(
             AC300(), {2: (5120, 80), 3: (5110, 70), 4: (5100, 60)}, pack_num=3
         )
@@ -164,8 +164,7 @@ class TestPackSlots(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("pack_1_voltage", data)
 
     async def test_missing_pack_num_walks_every_slot(self):
-        # A profile without a pack_num field leaves nothing to stop the walk
-        # short of the slots the device says it holds.
+        # Without a pack_num field, nothing stops the walk short of max_packs.
         device = AC500()
         device.fields = [f for f in device.fields if f.name != "pack_num"]
 
@@ -293,7 +292,7 @@ class TestPackPolling(unittest.IsolatedAsyncioTestCase):
 
     async def test_pack_walk_can_be_skipped_for_a_cycle(self):
         # A consumer that polls often can walk the slots now and then. A
-        # skipped cycle sends no selector writes and says nothing about the
+        # skipped cycle sends no selector writes and reports nothing about the
         # slots, which is not the same as reporting them empty.
         ble_mock = SlotAwareMock({1: (5120, 80), 2: (5110, 70)})
         ble_mock.add_r_int(96, 2)

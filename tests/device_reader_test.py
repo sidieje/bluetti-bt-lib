@@ -216,8 +216,8 @@ class TestDeviceReader(unittest.IsolatedAsyncioTestCase):
         self.ble_mock.write_gatt_char = write_drops_connection
         self.assertIsNone(await reader.read([ReadableRegisters(36, 1)]))
 
-        # Simulate recovery: once the connection works again the reader
-        # must re-subscribe the notifier and read normally.
+        # Once the connection works again, the reader has to re-subscribe the
+        # notifier and read normally.
         self.ble_mock.write_gatt_char = original_write
 
         data = await reader.read([ReadableRegisters(36, 1)])
@@ -330,10 +330,9 @@ class TestDeviceReader(unittest.IsolatedAsyncioTestCase):
         self.assertIn((36, 8), self.ble_mock.reads)
 
     async def test_pack_count_is_asked_for_once_when_slots_are_not_walked(self):
-        # The installed pack count only changes when someone swaps a pack, and a
-        # cycle that is not walking the slots has no other use for it, so it is
-        # asked for once per connection instead of costing a request of its own
-        # every cycle. The value keeps being reported from the cache.
+        # A cycle that is not walking the slots has no use for the installed
+        # pack count beyond reporting it, so it is asked for once per connection
+        # instead of costing a request of its own every cycle.
         self.ble_mock.add_r_int(96, 2)
         reader = self.build_reader(PackStation())
 
@@ -357,9 +356,8 @@ class TestDeviceReader(unittest.IsolatedAsyncioTestCase):
         0.01,
     )
     async def test_pack_count_is_polled_again_on_a_walk_cycle(self):
-        # The cached count is only good enough to skip a walk with. Once a cycle
-        # does walk the slots the count has to be fresh, so a pack swapped while
-        # the station stayed connected is still noticed.
+        # Register 96 feeds the walk, so a cycle that walks asks for it again
+        # rather than trusting the cached count.
         self.ble_mock.add_r_int(96, 1)
         self.ble_mock.add_r_int(98, 5220)  # pack voltage
         self.ble_mock.add_r_int(99, 45)  # pack state of charge

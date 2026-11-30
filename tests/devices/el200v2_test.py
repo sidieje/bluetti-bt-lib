@@ -12,14 +12,12 @@ def _field_signature(device):
     return [(f.name, f.address) for f in device.fields]
 
 
-# The standby switch is this profile's own addition to the Elite V2 map: the
-# control was traced here first, but the state word was only ever measured on an
-# Apex 300, so the other portables keep the map without it.
+# The standby switch is this profile's own addition to the Elite V2 map. The
+# other portables have never been asked, so they keep the map without it.
 STANDBY_SWITCH = ("ctrl_sleep_mode", 174)
-# The power-off switch is the Elite 100 V2's own addition to the Elite V2 map:
-# 2013 is the word the sleep control pulses, and that model has no standby for
-# it to serve, so there the register only shuts the station down. The Elite 200
-# V2 has the standby switch above instead.
+# The power-off switch is the Elite 100 V2's own addition: 2013 is the word the
+# sleep control pulses and that model has no standby for it to serve, so there
+# the register only shuts the station down.
 EL100V2_ONLY_SWITCH = ("ctrl_power_off", 2013)
 
 
@@ -38,11 +36,9 @@ class TestEL200V2(unittest.TestCase):
         self.assertEqual(mine, theirs)
 
     def test_the_standby_switch_reads_174_and_pulses_2_to_2013(self):
-        # An owner of this model watched the official integration's sleep switch
-        # write 4 to 2013 to enter sleep and 3 to leave it, but the pulse that
-        # was watched moving the state on real hardware is the 2 an Apex 300
-        # takes, and it moves the station whichever way it is asked. The state
-        # comes back from 174: 0 awake, 8 in standby.
+        # 2 is the pulse that was seen moving the state, in either direction.
+        # The official integration writes 4 to sleep and 3 to wake. The state
+        # reads back from 174: 0 awake, 8 in standby.
         field = next(f for f in self.device.fields if f.name == "ctrl_sleep_mode")
         self.assertEqual((field.address, field.write_address), (174, 2013))
         self.assertIs(field.parse(struct.pack("!H", 0)), False)

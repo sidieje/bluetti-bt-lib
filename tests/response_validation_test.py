@@ -131,8 +131,6 @@ class LateMock(ClientMockNoEncryption):
                     self.delivered.append(bytes(answer))
                     await self._callback(char, bytearray(answer))
             for _ in range(self.repeats):
-                # A station that repeats frames sends the same answer again
-                # some time after it, which is what the duplicate filter is for.
                 await asyncio.sleep(self.repeat_gap)
                 for answer in answers:
                     if self._callback is not None:
@@ -144,10 +142,9 @@ class LateMock(ClientMockNoEncryption):
 class ChangingLateMock(LateMock):
     """A LateMock whose register moves on between the two asks of a retry.
 
-    The answer to an ask is built when the ask arrives, so the answer to the
-    first ask carries the old value and the answer to the second ask the new
-    one, the way SOC, current or power can change on a station. The two answers
-    then differ, so the duplicate filter cannot drop the second one.
+    Each answer is built when its ask arrives, so the two answers differ -- the
+    way SOC, current or power drift on a station -- and the duplicate filter
+    cannot drop the second one.
     """
 
     def __init__(self, latency, first, register, new_value) -> None:
@@ -213,9 +210,8 @@ class TestSecondAnswerToARetry(unittest.IsolatedAsyncioTestCase):
         return first, second, elapsed, drained, discarded, repeats
 
     async def test_a_differing_second_answer_is_discarded(self):
-        # The case the duplicate filter cannot cover: the register changed
-        # between the two asks, so the second answer (5) is not a repeat of
-        # the first (4). The drain must catch it, and 97 must read its own 7.
+        # The duplicate filter cannot cover this: the register changed between
+        # the asks, so the second answer (5) is not a repeat of the first (4).
         ble_mock = self.changing_station()
         reader = self.make_reader(ble_mock)
 
@@ -253,10 +249,9 @@ class TestSecondAnswerToARetry(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(*ble_mock.tasks)
 
     async def test_second_answer_is_not_taken_by_the_next_request(self):
-        # The reader waits 0.3 s. The first answer takes 0.45 s, so the read is
-        # asked again; that second ask is answered too (0.25 s later), while
-        # the next request of the same size is already waiting. That answer
-        # must not end up as the value of the next register.
+        # The first answer takes 0.45 s against a 0.3 s timeout, so the read is
+        # asked again; that ask is answered too, 0.25 s later, while the next
+        # request of the same size is already waiting for it.
         ble_mock = LateMock(latency=0.25, first=[0.45])
         ble_mock.add_r_int(PACK_NUM_REGISTER, 4)
         ble_mock.add_r_int(PACK_NUM_REGISTER + 1, 7)
@@ -311,10 +306,9 @@ class TestSecondAnswerToARetry(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(*ble_mock.tasks)
 
     async def test_a_second_answer_identical_to_the_first_is_swallowed(self):
-        # The register did not change between the two asks, so the second
-        # answer is byte for byte the first and the duplicate filter drops it
-        # instead of the drain collecting it. discarded=0 here does not mean
-        # there was no second answer, which is what the repeats counter is for.
+        # The register did not change, so the second answer is byte for byte the
+        # first and the duplicate filter drops it rather than the drain. The
+        # repeats counter is what shows a second answer arrived at all.
         ble_mock = LateMock(latency=0.25, first=[0.45])
         ble_mock.add_r_int(PACK_NUM_REGISTER, 4)
         ble_mock.add_r_int(PACK_NUM_REGISTER + 1, 7)
@@ -333,12 +327,10 @@ class TestSecondAnswerToARetry(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(*ble_mock.tasks)
 
     async def test_a_repeating_station_holds_the_drain_for_the_full_window(self):
-        # A repeating station re-delivers an answer some time after the first.
-        # The AP300 does this to its key exchange frames, and no station has
-        # been seen repeating a poll answer, so the gap here is modelled rather
-        # than measured. A drain that stopped at the first duplicate it saw
-        # would leave the next request to take a later repeat for its own
-        # answer.
+        # The AP300 re-delivers key exchange frames, but no station has been
+        # seen repeating a poll answer, so this gap is modelled. A drain that
+        # stopped at the first duplicate would leave a later repeat to be taken
+        # as the next request's answer.
         ble_mock = LateMock(latency=0.25, first=[0.45], repeats=1, repeat_gap=0.65)
         ble_mock.add_r_int(PACK_NUM_REGISTER, 4)
         ble_mock.add_r_int(PACK_NUM_REGISTER + 1, 7)

@@ -17,7 +17,7 @@ modbus_crc = crcmod.predefined.mkCrcFun("modbus")
 
 
 def swap_bytes(data: bytes):
-    """Swaps the place of every other byte, returning a new byte array"""
+    """Swaps each pair of adjacent bytes, returning a copy."""
     arr = bytearray(data)
     for i in range(0, len(arr) - 1, 2):
         arr[i], arr[i + 1] = arr[i + 1], arr[i]

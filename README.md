@@ -62,129 +62,112 @@ Added and mostly validated by contributors (some are moved here from the HA Inte
 |PR30V2     |@gentoo90                                                                              |✅                   |✅             |✅             |✅             |✅             |
 |PR100V2    |shares PR30V2 register layout (pending validation)                                     |✅                   |✅             |✅             |✅             |✅             |
 
-The AC2P, AC180T and EP2000 rows were read off the library's register maps: each
-device is registered in `devices/__init__.py` and its fields decode, but no owner
-has reported the readings on a unit here. EP2000 reports PV power and grid/AC
-voltages rather than the dc/ac power these columns ask for, so its cells say what
-it actually exposes. If any of the three has been validated on hardware, move the
-row and credit the owner.
+The AC2P, AC180T and EP2000 rows come from the library's register maps rather
+than from an owner's readings. EP2000 exposes PV power and grid/AC voltages
+instead of the dc/ac power these columns ask for. If one of the three has been
+validated on hardware, move the row and credit the owner.
 
 
 ## Controls
 
-**Validated**
+Writeable controls, by device. The Tested column is the only claim about
+hardware: ✅ means an owner confirmed the controls work through this library on
+their unit, and – means nobody has reported either way.
 
-- AC300, AP300, EL100V2, EL10 and Charger 2 — [@sidieje](https://github.com/sidieje)
-- AC200L — [@seaburger](https://github.com/seaburger)
-- EL30V2 — [@x3ccd4828](https://github.com/x3ccd4828)
-- EL300 — [@suiciety](https://github.com/suiciety)
-- Handsfree 2 — [@pablogiaccaglia](https://github.com/pablogiaccaglia)
+| Device | Tested | AC out | DC out | SOC range | UPS mode | Sleep mode | Power off | Power lift | Charge mode | Eco | Eco min W | Eco timer | Display timeout | Grid charge | Time control | Grid stabilise | LED mode |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| AC2P | – | ✅ | ✅ |  |  |  |  | ✅ |  |  |  |  |  |  |  |  |  |
+| AC50P | – | ✅ | ✅ |  |  |  |  | ✅ |  |  |  |  |  |  |  |  |  |
+| AC60 | – | ✅ | ✅ |  |  |  |  | ✅ |  |  |  |  |  |  |  |  |  |
+| AC60P | – | ✅ | ✅ |  |  |  |  | ✅ |  |  |  |  |  |  |  |  |  |
+| AC70 | – | ✅ | ✅ |  |  |  |  | ✅ | ✅ | ✅ |  | ✅ |  |  |  |  |  |
+| AC180 | – | ✅ | ✅ |  |  |  |  | ✅ | ✅ | ✅ |  | ✅ |  |  |  |  |  |
+| AC180P | – | ✅ | ✅ | ✅ |  |  |  | ✅ | ✅ |  |  |  |  |  |  |  |  |
+| AC200L | ✅ | ✅ | ✅ | ✅ | ✅ |  | ✅ |  |  |  |  |  | ✅ |  |  |  |  |
+| AC200M | – | ✅ | ✅ |  |  |  | ✅ |  |  |  |  |  | ✅ |  |  |  |  |
+| AC200PL | – | ✅ | ✅ |  |  |  | ✅ |  |  |  |  |  | ✅ |  |  |  |  |
+| AC300 | ✅ | ✅ | ✅ | ✅ | ✅ |  |  |  |  |  |  |  |  | ✅ | ✅ |  |  |
+| AC500 | – | ✅ | ✅ | ✅ | ✅ |  |  |  |  |  |  |  | ✅ | ✅ | ✅ |  |  |
+| AP300 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |  |  |  |  |
+| EB3A | – | ✅ | ✅ |  |  |  | ✅ | ✅ | ✅ | ✅ |  | ✅ |  |  |  |  | ✅ |
+| EL10 | ✅ | ✅ | ✅ |  |  |  |  | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |  |  |  |  |
+| EL100mini | – | ✅ | ✅ | ✅ | ✅ |  | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |  |  |  |
+| EL100V2 | ✅ | ✅ | ✅ | ✅ | ✅ |  | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |  |  |  |
+| Elite 200 V2 | – | ✅ | ✅ | ✅ | ✅ | ✅ |  | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |  |  |  |
+| EL300 | ✅ | ✅ | ✅ | ✅ | ✅ |  |  | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |  |  |  |
+| EL30V2 | ✅ | ✅ | ✅ | ✅ |  |  |  | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |  |  |  |
+| EP500 | – | ✅ | ✅ | ✅ | ✅ |  |  |  |  |  |  |  | ✅ |  |  |  |  |
+| EP500P | – | ✅ | ✅ | ✅ | ✅ |  |  |  |  |  |  |  | ✅ |  |  |  |  |
+| EP600 | – | ✅ |  | ✅ |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| EP760 | – | ✅ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| EP2000 | – |  |  | ✅ |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| FP (FridgePower) | – | ✅ | ✅ |  | ✅ |  |  | ✅ | ✅ | ✅ |  | ✅ |  |  | ✅ | ✅ |  |
+| Handsfree 1 | – | ✅ | ✅ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Handsfree 2 | ✅ | ✅ | ✅ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 
-|Device Name|ctrl_ac|ctrl_dc|ctrl_ups_mode|soc_range_start|soc_range_end|ctrl_eco_min_power|ctrl_sleep_mode|
-|-----------|-------|-------|-------------|---------------|---------------|------------------|---------------|
-|AC200L     |✅     |✅     |✅           |✅             |✅             |❌                |❌             |
-|AC200M     |✅     |✅     |❌           |❌             |❌             |❌                |❌             |
-|AC200PL    |✅     |✅     |❌           |❌             |❌             |❌                |❌             |
-|AC300      |✅     |✅     |✅           |✅             |✅             |❌                |❌             |
-|AC500      |✅     |✅     |✅           |✅             |✅             |❌                |❌             |
-|AC50P      |✅     |✅     |❌           |❌             |❌             |❌                |❌             |
-|AP300      |✅     |✅     |✅           |✅             |✅             |✅                |✅             |
-|EB3A       |✅     |✅     |❌           |❌             |❌             |❌                |❌             |
-|EL10       |✅     |✅     |❌           |❌             |❌             |✅                |❌             |
-|EL100mini  |✅     |✅     |✅           |✅             |✅             |✅                |❌             |
-|EL100V2    |✅     |✅     |✅           |✅             |✅             |✅                |❌             |
-|Elite 200 V2|✅    |✅     |✅           |✅             |✅             |✅                |✅             |
-|EL30V2     |✅     |✅     |✅           |✅             |✅             |✅                |❌             |
-|EL300      |✅     |✅     |✅           |✅             |✅             |✅                |❌             |
-|EP500      |✅     |✅     |✅           |✅             |✅             |❌                |❌             |
-|EP500P     |✅     |✅     |✅           |✅             |✅             |❌                |❌             |
-|EP600      |✅     |❌     |❌           |✅             |✅             |❌                |❌             |
-|FP (FridgePower)|✅  |✅     |✅           |❌             |❌             |❌                |❌             |
-|Handsfree 1|✅     |✅     |❌           |❌             |❌             |❌                |❌             |
-|Handsfree 2|✅     |✅     |❌           |❌             |❌             |❌                |❌             |
+AC2A, AC50B, AC70P, AC180T, EP800, PR30V2 and PR100V2 have no writeable
+controls.
 
-The AC200M, AC200PL, EP500 and EP500P rows come from their register maps, but their controls have not been tested through this library yet.
+Column names drop the `ctrl_` prefix. SOC range is `soc_range_start` and
+`soc_range_end`. Eco, Eco min W and Eco timer are an `_ac` and a `_dc` field,
+except on EB3A, which has a single `ctrl_eco` and `ctrl_eco_time_mode`.
 
-The standby switch is the one control whose state and command are different
-words: it reads 174 (0 awake, 8 in standby) and sends the same 2 to 2013
-whichever way it is asked to move, because 2013 is a pulse rather than a
-mirror of the state. Only the two profiles that were traced through it carry
-it, and the state word has only ever been read on an Apex 300.
+Credits for the tested rows: AC300, AP300, EL100V2, EL10 and Charger 2
+([@sidieje](https://github.com/sidieje)), AC200L
+([@seaburger](https://github.com/seaburger)), EL30V2
+([@x3ccd4828](https://github.com/x3ccd4828)), EL300
+([@suiciety](https://github.com/suiciety)) and Handsfree 2
+([@pablogiaccaglia](https://github.com/pablogiaccaglia)).
 
-Since one pulse moves the station whichever way it is asked, the writer reads
-174 first and sends nothing when the station already reports the state that was
-asked for: a retried switch call would otherwise toggle the standby state the
-other way and report the change it made as a write that had not landed. A
-verified write will not pulse at all while 174 cannot be read, because a pulse
-of unknown direction cannot deliver the state that call promises; a plain write
-sends it anyway rather than lose the control over one failed read.
+### Standby
 
-The Elite 100 V2 and the Elite 100 mini carry a `ctrl_power_off` switch instead.
-They share register 2013 with the standby control, but neither model has
-standby, so the only thing the word does there is shut the station down and the
-only way back on is the front panel. That makes the switch one-way rather than a
-pulse: it always reports off, because a station still answering has not been
-switched off and one that has is no longer answering; turning it off sends
-nothing, since no word on 2013 means "stay on"; and turning it on sends the word
-without waiting to read a state back, because the read-back would find the link
-down and report a power off that had worked as a write that had not landed. The
-word is 1, confirmed on an Elite 100 V2; the 2 the Apex 300 answers with is
-taken at 2013 on this model - no refusal, no response timeout - and does
-nothing, which is what a standby command looks like where there is no standby to
-enter. The Elite 100 mini shares the control and was not swept separately.
+`ctrl_sleep_mode` is the one control whose state and command are different
+words: it reads 174 (0 awake, 8 in standby) and pulses 2 to 2013, which moves
+the station either way. The library reads 174 first and sends nothing when the
+station already reports the state that was asked for, so a retried call cannot
+flip standby the other way.
 
-The Apex 300 has standby, so it carries both switches on the same register: the
-standby pulse sends 2 and `ctrl_power_off` sends 1. The app offers the owner a
-choice between the two when powering the unit off - a Sleep mode setting whose
-description reads "When enabled, choose Sleep mode or Shut Down when powering
-off the unit. Sleep mode allows remote power-on via the app" - and nothing on
-the station reports which way that setting is set, so the actions stay two
-switches rather than one control that would have to know the owner's app
-setting before it meant anything. With Sleep mode enabled the standby switch
-moves the station in and out of standby and the power-off switch shuts it down;
-with it disabled the standby pulse is ignored and the power-off switch still
-turns the unit off. The 1 follows from the app's own wording and from the Elite
-100 V2 rather than from a sweep on an Apex 300.
+### Power off
 
-The eco auto-off thresholds (registers 2016 and 2019) are readable on most
-Elite portables, but they are only writable where an owner has confirmed the
-Bluetti app offers them, and the ranges differ per model: 5-20 W on DC and
-10-40 W on AC for the AP300, EL100 mini, EL100 V2, EL30 V2, EL200 V2 and
-EL300, and 5-10 W / 15-30 W on the EL10.
+`ctrl_power_off` on register 2013 (AP300, Elite 100 V2, Elite 100 mini) is
+one-way: it always reports off, because a station still answering has not been
+switched off and one that has is no longer answering. Turning it off from Home
+Assistant therefore does nothing, and on the two Elites, which have no standby,
+the front panel is the only way back on. The AC200L, AC200M, AC200PL and EB3A
+switch off through register 3060, which is an ordinary mirror.
 
-The FridgePower exposes its charge limits (2022, 2023) and eco thresholds
-(2016, 2019) as read-only registers: an owner watched them follow the app, but
-the ranges the app accepts were never recorded for this unit, so nothing here
-writes them.
+### Eco auto-off thresholds
 
-The Charger 2 carries a different set of switches, so it gets its own table:
+`ctrl_eco_min_power_dc` and `ctrl_eco_min_power_ac` set the load below which
+the station switches itself off. They are writable where the Bluetti app offers
+them, and the range differs per model: 5-20 W DC and 10-40 W AC on the AP300,
+EL100 mini, EL100 V2, EL30 V2, Elite 200 V2 and EL300, and 5-10 W DC and 15-30
+W AC on the EL10.
 
-|Device Name|ctrl_system_on_off|ctrl_silent_charging|
-|-----------|------------------|---------------------|
-|Charger 2  |✅                |✅                   |
+### FridgePower
 
-The Charger 2 reverse charging settings are reported but not writable.
-Register 15626 gives `ctrl_reverse_charging` (on/off) and
-`ctrl_reverse_charging_mode` (trickle, pulse or top-up), and 15631 gives the
-top-up power limit in watts. The app shows the same three as *Reverse
-charging*, *Mode* and *Power*, and a unit whose settings have never been
-touched reports them as disabled, top-up and 200 W. Turning reverse charging
-on pushes current into a car's starter battery, and the app already offers the
-controls, so the write side waits. The app offers 100-800 W for top-up power
-in 1 W steps, but warns "High power may damage the battery" above 300 W; the
-pulse mode with reverse charging off has never been read from a station
-either. They are named `ctrl_*` regardless, so the entity names do not change
-when the write side lands.
+Its charge limits (2022, 2023) and eco thresholds (2016, 2019) are read-only:
+an owner watched them follow the app, but the ranges the app accepts were never
+recorded for this unit, so nothing here writes them.
 
-The Charger 2 also reports the two charging settings the app owns:
-`charging_voltage` (register 15603, held in tenths of a volt) and
-`charging_power` (15620, in W). Both follow the app, and both are read only,
-because they decide how hard the station is charged and the app already sets
-them. They were added without lengthening the poll: the profile merges its
-settings registers a little wider (see `max_poll_gap` on the profile), so the
-cycle still asks for six blocks. `charging_voltage` reads the 15603 copy of the
-pair rather than 15599, because a read starting at 15599 is answered with
-nothing on real hardware and would take the control word at 15600 down with it.
+### Charger 2
+
+| Device | Tested | Switches |
+|---|---|---|
+| Charger 2 | ✅ | `ctrl_system_on_off`, `ctrl_silent_charging` |
+
+The reverse charging settings are reported but not writable: register 15626
+gives `ctrl_reverse_charging` (on/off) and `ctrl_reverse_charging_mode`
+(trickle, pulse or top-up), and 15631 the top-up power limit in watts. They
+push current into a car's starter battery and the app already offers the
+controls, so the write side waits. `charging_voltage` (15603, in tenths of a
+volt) and `charging_power` (15620, in W) are read only too: they decide how hard
+the station is charged and the app already sets them. They were added without
+lengthening the poll: the profile merges its settings registers a little wider
+(see `max_poll_gap` on the profile), so the cycle still asks for six blocks.
+`charging_voltage` reads the 15603 copy of the pair rather than 15599, because
+a read starting at 15599 is answered with nothing on real hardware and would
+take the control word at 15600 down with it.
 
 ## Installation
 
@@ -310,9 +293,9 @@ bluetti-write -m 00:00:00:00:00:00 -t EB3A --on ctrl_ac
 ### Probe a station that keeps dropping reads
 
 `tools/link_health_probe.py` is for a station that answers some polls and not
-others. It runs the same read cycles Home Assistant runs, and reports for every
-cycle that was cut short which request went unanswered, how many answered before
-it, and what the station sent about the request it skipped:
+others. It runs the same read cycles Home Assistant runs and, for every cycle
+that was cut short, reports which request went unanswered, how many answered
+before it, and what the station sent about the request it skipped:
 
 ```bash
 usage: tools/link_health_probe.py [-h] -m MAC -t TYPE [--enc] [-n ROUNDS]
@@ -320,8 +303,8 @@ usage: tools/link_health_probe.py [-h] -m MAC -t TYPE [--enc] [-n ROUNDS]
                                   [--blocks] [--per-block PER_BLOCK] [-v]
 ```
 
-The reader sorts a missing answer into one of three kinds, which is the part that
-tells the causes apart:
+The reader sorts a missing answer into one of three kinds, which is the part
+that tells the causes apart:
 
 | kind | what happened | usually means |
 | --- | --- | --- |
@@ -329,76 +312,42 @@ tells the causes apart:
 | `partial` | it started answering and the rest never arrived | a frame lost on the way up |
 | `mismatch` | a whole frame came back that answers a different request | a late answer to a request that was already given up on |
 
-`--blocks` asks for each poll block on its own instead: a block that answers fine
-alone but fails in the middle of a cycle is a timing problem, a block that fails
-both ways is that register. `--packs-every N` walks the pack slots every Nth
-round, which is how a device with battery packs is tested with and without them.
-A round that is not walking does not ask for register 96 either: the number of
-packs installed only feeds the walk, so it is asked for once per connection and
-polled afresh on the rounds that walk.
-
-Some profiles merge their polling registers into blocks wider than the default
-ten registers, because every round trip is a chance to slip a byte and a chance
-to time out. The AC300, AC500, EP500 and EP500P merge to sixteen; on an AC300
-that took a round from seven requests and 1.40s to four requests and 0.80s, at
-the same retry rate. The AP300 and EL100V2 merge the same way: on an AP300
-eight requests and 1.28s became seven requests and 1.10s, while the EL100V2
-stayed at seven requests and 1.01s because its fields were already nearly
-merged. `--blocks` is how a station that has not been measured yet is checked
-before it joins that list: a station that refuses an unmapped register answers
-the whole block with an exception, which would cost every field in it.
+`--blocks` asks for each poll block on its own: a block that answers fine alone
+but fails in the middle of a cycle is a timing problem, a block that fails both
+ways is that register. It is also how a station is checked before its profile
+is allowed to merge blocks wider than the default ten registers, because a
+station that refuses an unmapped register answers the whole block with an
+exception and costs every field in it. `--packs-every N` walks the pack slots
+every Nth round, which is how a device with battery packs is tested with and
+without them.
 
 A read that goes unanswered is asked for once more before the cycle is given up
-on. Writes are never sent twice. A station that was only slow then answers both
-asks: the first answer settles the read, and the second is still on its way. A
-function 03 answer does not say which register it is for, so the reader waits up
-to `STRAY_ANSWER_SECONDS` for that second answer and throws it away before it
-asks anything else; otherwise the next read of the same size would take it for
-its own. A cycle the retry saved is not logged as a warning at all, and the
-probe prints how many requests had to be asked twice, how many of those answered
-the second time, how often the reader waited for a second answer (`drained`),
-how often one that differed from the first arrived and was thrown away
-(`discarded`), and how many frames were ignored as repeats (`repeats`). That last
-line is printed even when it is zero, and with the number of requests sent
-alongside it, because a station that repeats its key exchange frames is not
-known to repeat its poll answers, and only this probe can tell them apart.
-
-An answer identical to the one before it is counted under `repeats` rather than
-`discarded`, because the reader drops it before the wait sees it. The wait still
-runs its full length in that case, and that costs about three seconds once per
-affected cycle. It is not shortened: a repeat of the first answer can land later
-than any shorter wait would allow, and the next read would then take that repeat
-for its own answer. Only the key exchange is known to repeat, though. An Apex
-300 that re-delivered 3 distinct pubkeys 25 times during discovery answered 283
-poll requests with no repeats at all, and an AC300 gave 0 repeats over 528
-requests across 80 cycles.
-
-The wait has still never caught a second answer on a bench. Two AC300 runs
-drained six times and discarded nothing, because all six dropped requests were
-silent: the station never answered the first ask late, so there was nothing to
-throw away, and each drain added three seconds to a round that had already paid
-the five second timeout. The case for keeping it is structural rather than
-counted. The AC300's own poll map puts `70+11` immediately before `86+11`, two
-blocks of the same size, and a function 03 answer does not say which register it
-answers, so a late reply to the first would be taken for the second's.
+on; writes are never sent twice. A function 03 answer does not say which
+register it is for, so a station that was only slow and answers both asks
+leaves an answer nobody claimed: the reader waits up to `STRAY_ANSWER_SECONDS`
+for it and throws it away before asking anything else, otherwise the next read
+of the same size would take it for its own. The summary lines say how much of
+the problem the second ask is covering for: requests asked again and answered
+the second time, `drained` waits for a second answer, `discarded` stray answers,
+and `repeated` frames identical to the one before. Only the key exchange is
+known to repeat, so `repeated` beside a high request count is what tells a
+repeating station apart from a dropping one.
 
 A frame that arrives with junk in front of it is a different fault. The older
-towers are seen to slip a byte into the notify stream, which shifts a complete
-answer along: the buffer is then one byte longer than the answer, nothing lines
-up, and what gets thrown away is a frame that was answered correctly. The reader
+towers slip a byte into the notify stream, which shifts a complete answer
+along: the buffer is then one byte longer than the answer, nothing lines up,
+and what gets thrown away is a frame that was answered correctly. The reader
 drops up to `STRAY_BYTES_TOLERATED` bytes from the front and re-checks what is
-left, which still has to pass length, slave address, function code, byte count and
-CRC. Only a shift that leaves exactly one answer behind counts, so a buffer
-holding two frames is still discarded rather than guessed at. The probe counts
-these as `shifted`.
+left against length, slave address, function code, byte count and CRC. Only a
+shift that leaves exactly one answer behind counts, so a buffer holding two
+frames is discarded rather than guessed at. The probe counts these as
+`shifted`.
 
-Reporting is sized to the fault rather than to the read. One bad cycle used to
-cost two warnings saying nearly the same thing, and a station that misbehaves the
-same way every forty minutes produced a pair of them each time. A cycle that was
-cut short is now reported once, and a fault of a kind that has already been
-reported stays at DEBUG for `ABORT_REPORT_WINDOW_SECONDS`; the next warning of
-that kind says how many were held back. A link that has never answered yet stays
-quiet, because a station that is still waking misses its first request.
+A cycle that was cut short is reported once, and a fault of a kind that has
+already been reported stays at DEBUG for `ABORT_REPORT_WINDOW_SECONDS` until
+the next warning of that kind says how many were held back. A link that has
+never answered yet stays quiet, because a station that is still waking misses
+its first request.
 
 ## Adding fields
 

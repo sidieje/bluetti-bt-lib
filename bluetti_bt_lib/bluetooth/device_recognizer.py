@@ -30,9 +30,7 @@ class DeviceRecognizerResult:
 # Charger 2 at 15500: it speaks the V2 protocol but moved the common fields.
 #
 # All three are read on one connection, so a single probe resolves the type of
-# every supported station. This used to be two connections per candidate
-# profile - six in all - and a station that answered none of them paid for each
-# one before reporting "Device type not supported".
+# every supported station.
 _TYPE_REGISTERS = (
     (110, 2, 116),
     (10, 1, 17),
@@ -49,8 +47,8 @@ _TYPE_FIELDS = (
     StringField(FieldName.DEVICE_TYPE, 0, 6),
 )
 
-# A probe starts on a connection that is already up, so these only have to
-# cover the key exchange and the reads, not a scan and a connect as well.
+# A probe starts on a connection that is already up, so these only cover the
+# key exchange and the reads, not a scan and a connect as well.
 #
 # ENCRYPTED_PROBE stays under the reader's HANDSHAKE_TIMEOUT_SECONDS on purpose:
 # the probe then ends on its own timeout, which resyncs and keeps the link for
@@ -58,11 +56,9 @@ _TYPE_FIELDS = (
 # supplied client.
 #
 # A station that is not encrypted never answers the key exchange, so it waits
-# this whole timeout out before the plain probe runs. Bench timings over a live
-# link: notifications were up about 0.8s after connect, the exchange confirmed
-# within the next second, and the type read took another 0.4s, so an AP300
-# recognised in 2.05s and a Charger 2 in 1.37s. Five seconds is still more than
-# twice the worst of those.
+# this whole timeout out before the plain probe runs. Bench timings put a
+# recognised station at about 2s over a live link, so five seconds is still
+# more than twice the worst case.
 ENCRYPTED_PROBE_TIMEOUT_SECONDS = 5
 PLAIN_PROBE_TIMEOUT_SECONDS = 8
 
@@ -219,8 +215,8 @@ async def _open_connection(mac: str) -> BleakClient | None:
     """Bring up a connection for the probes to share.
 
     The recognizer owns it rather than the readers: DeviceReader never closes a
-    client it was handed, and connecting once keeps the scan and the retries out
-    of the probe timeouts, which then only have to cover the work they measure.
+    client it was handed. Connecting once also keeps the scan and the retries
+    out of the probe timeouts, which then only cover the work they measure.
     """
     device = await BleakScanner.find_device_by_address(mac, timeout=5)
 

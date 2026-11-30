@@ -25,19 +25,16 @@ from .device_reader import DeviceReader, HANDSHAKE_TIMEOUT_SECONDS
 from ..registers import ReadableRegisters, WriteableRegister
 
 
-# A verification delay is a *window*, not a pause: the first read-back goes out
-# VERIFICATION_FIRST_READ_SECONDS after the write and is repeated every
+# Write verification is a window, not a pause: the first read-back goes out
+# VERIFICATION_FIRST_READ_SECONDS after the write, then every
 # VERIFICATION_REREAD_SECONDS until the register shows the new value or the
-# window runs out. A station that applies a write is confirmed by the first
-# read-back; one whose register lags is confirmed as soon as it catches up; only
-# a write that never shows up uses the whole window.
+# window runs out.
 VERIFICATION_FIRST_READ_SECONDS = 1.0
 VERIFICATION_REREAD_SECONDS = 0.5
 
-# Window used when a field does not declare its own. The AC300's registers can
-# lag a control by more than three seconds, and its UPS mode has been seen to
-# land outside a 3.5s window even though the write took effect. The extra half
-# second only costs a write that has already failed six read-backs.
+# Window used when a field does not declare its own. AC300 registers can lag a
+# control by more than three seconds, and its UPS mode has landed outside a
+# 3.5s window even though the write took effect.
 DEFAULT_VERIFICATION_WINDOW_SECONDS = 4.0
 
 # How long a standalone writer waits for the station to answer a write.
@@ -47,10 +44,9 @@ WRITE_ACK_TIMEOUT_SECONDS = 5
 def _expected_readback(field_obj, value: Any) -> Any:
     """Put a requested write value in the form the field parses back to.
 
-    A select option can be requested by its Enum member, by the option name
-    that Home Assistant hands over, or by the raw number, while the read-back
-    always parses to the Enum member. Comparing the two as they were made a
-    verified select write report itself as not applied.
+    A select option can be requested by Enum member, by the option name Home
+    Assistant passes, or by the raw number, but the read-back always parses to
+    the Enum member, so comparing them as they were fails.
     """
     if isinstance(field_obj, EnumField):
         option = field_obj.to_option(value)
@@ -64,11 +60,9 @@ def _expected_readback(field_obj, value: Any) -> Any:
 class WriteVerificationResult:
     """Result of writing a field and reading its state back from the device.
 
-    ``verified`` is False when none of the read-backs across the verification
-    window matched. The device can still have applied the change - a station
-    whose registers lag the control it applied only shows the new value on a
-    later read - so callers should read that as "not confirmed yet" rather than
-    "the write failed".
+    ``verified`` is False when no read-back across the window matched. The
+    station may still have applied the change and only report the register
+    later, so that means "not confirmed yet", not "the write failed".
     """
 
     write_succeeded: bool
@@ -85,12 +79,8 @@ class DeviceWriterConfig:
 def _select_verification_delay(field_obj) -> float:
     """Pick how long a write's verification read-back may keep trying.
 
-    The value is a window, not a pause: the first read-back goes out
-    VERIFICATION_FIRST_READ_SECONDS after the write and is repeated every
-    VERIFICATION_REREAD_SECONDS until the register agrees or the window runs
-    out. A field can declare its own window for a setting that is genuinely
-    slower to apply than the rest; everything else - switches, selects and
-    numbers alike, Charger 2 shared controls included - uses
+    A field can declare its own window for a setting that is genuinely slower
+    to apply than the rest; everything else uses
     DEFAULT_VERIFICATION_WINDOW_SECONDS.
     """
     if field_obj is not None and field_obj.verification_delay is not None:
@@ -109,13 +99,9 @@ class DeviceWriter:
     ):
         """Create a writer.
 
-        One link, one lock: when a reader is supplied the writer shares that
-        reader's connection, so it must serialise on the reader's polling_lock.
-        _write() calls DeviceReader.read_locked(), which is only sound while the
-        reader's own lock is held, and an encrypted link carries a single
-        session whose stream any interleaved frame breaks. A reader without a
-        polling_lock is not a DeviceReader, so that is a TypeError; a lock that
-        is not the reader's is refused rather than left to corrupt frames.
+        One link, one lock: a writer sharing a reader's connection must
+        serialise on the reader's polling_lock, since _write() calls
+        read_locked() and an interleaved frame breaks the encrypted session.
         """
         self.client = bleak_client
         self.reader = reader
@@ -157,38 +143,24 @@ class DeviceWriter:
     def attach(self, encryption: BluettiEncryption | None = None) -> None:
         """Attach to a client that is already connected and notifying.
 
-        Use this when a DeviceReader and a DeviceWriter share a single
-        persistent connection. The notifier (and with it the encryption
-        handshake) belongs to the reader, so the writer must not start a
-        second one on the same characteristic and cannot wait for write
-        acknowledgements it never receives.
+        Use this when a DeviceReader and a DeviceWriter share one persistent
+        connection. The reader owns the notifier, the handshake and the client,
+        so the writer must not subscribe a second time, cannot wait for write
+        acknowledgements it never receives, and leaves the connection alone in
+        disconnect().
 
-        The client itself belongs to the reader as well: disconnect() on
-        an attached writer leaves the shared connection alone for the
-        reader to tear down, and the writer stays attached, so a later
-        write never subscribes on that client or drops it.
+        Attaching does not establish the shared lock: pass the reader to the
+        constructor (or its polling_lock as lock) so a poll and a write are
+        never on the wire together.
 
-        Attaching is not what establishes the shared lock: pass the reader to
-        the constructor (or that reader's polling_lock as lock) so a poll and a
-        write can never be on the wire at the same time. A writer attached with
-        no reader in sight cannot be checked, so it is the caller's job to hand
-        it the reader's lock.
-
-        Under DeviceWriterConfig(use_encryption=True) the session argument is
-        not optional in practice: pass the reader's own BluettiEncryption so
-        the writer encrypts commands with the keys the reader negotiated. The
-        argument stays optional because a shared link may not use encryption at
-        all. Attaching without a session on an encrypted link leaves this
-        writer holding a fresh un-keyed session, and every write is then
-        refused by _await_encryption_ready() with the reason in the log rather
-        than sent out unencrypted.
+        With use_encryption=True, pass the reader's BluettiEncryption as the
+        session; without it _await_encryption_ready() refuses every write.
         """
         self._connected = True
         self._attached = True
         if encryption is not None:
-            # Share the session instead of copying keys, so both sides stay
-            # in sync for the lifetime of the connection. It is not ours to
-            # reset on disconnect.
+            # Share the session rather than copy keys, so both sides stay in
+            # sync. It is not ours to reset on disconnect.
             self.encryption = encryption
             self._borrowed_encryption = True
         self.encryption_ready.set()
@@ -196,22 +168,17 @@ class DeviceWriter:
     async def _await_encryption_ready(self) -> bool:
         """Wait for the handshake to finish before an encrypted write.
 
-        The wait is bounded. An unbounded loop holds the polling lock until the
-        whole write times out, which leaves the caller with a bare timeout and
-        no explanation, and stops the reader from polling in the meantime.
+        The wait is bounded so the caller gets the reason rather than a bare
+        timeout, and the reader is not locked out meanwhile.
         """
-        # Only part of the write budget goes to the wait: a wait that runs the
-        # whole timeout leaves the caller with a bare timeout instead of the
-        # reason, and the write itself still needs time to be sent.
+        # Only part of the write budget goes to the wait: the write itself
+        # still needs time to be sent.
         wait_for = min(HANDSHAKE_TIMEOUT_SECONDS, self.config.timeout / 2)
         deadline = monotonic() + wait_for
 
-        # Wait on the session this writer actually encrypts with, not on the
-        # reader's. On a shared connection attach() borrowed that very object,
-        # so the two are one and the same whenever a session was handed over;
-        # checking self.encryption additionally refuses a writer that was
-        # attached without one, which otherwise passed here and then failed
-        # inside aes_encrypt() with a key of None.
+        # Wait on the session this writer actually encrypts with, not the
+        # reader's: attach() borrows that same object, and checking
+        # self.encryption also refuses a writer attached without a session.
         while not self.encryption.is_ready_for_commands:
             if monotonic() >= deadline:
                 self.logger.warning(
@@ -228,11 +195,9 @@ class DeviceWriter:
     async def _await_handshake(self) -> bool:
         """Wait for the key exchange of a fresh standalone connection.
 
-        Returns as soon as the exchange either completes or fails. A failed
-        exchange never recovers over a live link: the peer only sends a new
-        challenge on a new connection, so sitting out the whole timeout would
-        burn the caller's write budget and leave nothing in the log naming
-        the cause.
+        Returns as soon as the exchange completes or fails. A failed exchange
+        never recovers over a live link -- the peer only sends a new challenge
+        on a new connection -- so waiting out the timeout buys nothing.
         """
         ready = asyncio.ensure_future(self.encryption_ready.wait())
         failed = asyncio.ensure_future(self._handshake_failed_event.wait())
@@ -269,11 +234,9 @@ class DeviceWriter:
     async def _write_handshake(self, payload: bytes, what: str) -> bool:
         """Send a key exchange reply.
 
-        A BleakError raised inside a notification callback is swallowed by
-        bleak's dispatch, which leaves connect() waiting its full timeout for
-        an event that can no longer arrive with nothing in the log naming the
-        cause. Catching it here and flagging the handshake lets the writer
-        give the connection up instead.
+        A BleakError here would be swallowed by bleak's dispatch, leaving
+        connect() waiting its full timeout for an event that can no longer
+        arrive, so flag the handshake and give the connection up instead.
         """
         try:
             await self.client.write_gatt_char(WRITE_UUID, payload)
@@ -286,8 +249,7 @@ class DeviceWriter:
     async def connect(self) -> bool:
         """Establish a persistent connection to the device.
         
-        Note: This method should be called while holding the polling_lock
-        to avoid race conditions. The write() method handles this automatically.
+        Call while holding the polling_lock; write() does that already.
         """
         if self._connected and self.client.is_connected:
             if (
@@ -295,12 +257,9 @@ class DeviceWriter:
                 and not self._attached
                 and not self.encryption.is_ready_for_commands
             ):
-                # The link is up but its session is not. A key exchange that
-                # failed after the session was already up leaves nothing to
-                # encrypt a command with, and the peer only restarts the
-                # exchange on a new connection, so rebuilding here is what
-                # keeps one bad re-exchange from wedging the writer for the
-                # rest of its life.
+                # The link is up but its session is not, so there is nothing to
+                # encrypt a command with. The peer only restarts the exchange on
+                # a new connection, so rebuilding here is what unblocks it.
                 self.logger.warning(
                     "Connection carries no encryption session, reconnecting"
                 )
@@ -309,11 +268,9 @@ class DeviceWriter:
                 return True
 
         if self._attached and self.config.use_encryption:
-            # The link and its session belong to the reader: whoever owns the
-            # client reconnects it, and the reader redoes the key exchange.
-            # Reconnecting here would bring the link up with no subscription
-            # and the old session: the write would go out encrypted with dead
-            # keys and look successful.
+            # The link and its session belong to the reader. Reconnecting here
+            # would bring the link up with no subscription and the old session,
+            # so a write would go out with dead keys and look successful.
             if not self.client.is_connected:
                 self.logger.warning(
                     "Shared connection is down; the client's owner reconnects "
@@ -334,17 +291,13 @@ class DeviceWriter:
                 and not self._attached
                 and not self._owns_notifier
             ):
-                # An attached writer never owns a notifier: the reader
-                # owns the subscription and the handshake on the shared
-                # connection. A standalone writer must (re-)subscribe on
-                # every new connection: reconnecting reopens the GATT
-                # connection on the same client object, so the previous
-                # subscription and handshake are gone even though the
-                # Python object identity has not changed.
+                # A standalone writer must re-subscribe on every new connection:
+                # reconnecting reopens the GATT link on the same client object,
+                # so the old subscription and handshake are gone. An attached
+                # writer never owns a notifier -- the reader owns both.
                 self.encryption_ready.clear()
-                # Cleared here rather than in _mark_disconnected(), so the
-                # flag still records why the last attempt failed after that
-                # attempt has been torn down.
+                # Cleared here rather than in _mark_disconnected() so the flag
+                # still records why the last attempt failed once it is torn down.
                 self.handshake_failed = False
                 self._handshake_failed_event.clear()
                 await self.client.start_notify(
@@ -365,15 +318,13 @@ class DeviceWriter:
             await self._mark_disconnected()
             return False
         except asyncio.CancelledError:
-            # Propagate cancellation (HA reload/unload) after tearing
-            # down whatever this connect attempt started.
+            # Propagate cancellation (HA reload/unload) after teardown.
             await self._mark_disconnected()
             raise
         except Exception as err:
-            # Exception, not BaseException: KeyboardInterrupt and SystemExit
-            # end the process, and GeneratorExit discards this coroutine. None
-            # of them is a connection failure, and awaiting teardown inside one
-            # turns the shutdown into "coroutine ignored GeneratorExit".
+            # Exception, not BaseException: KeyboardInterrupt, SystemExit and
+            # GeneratorExit are not connection failures, and awaiting teardown
+            # inside one turns shutdown into "coroutine ignored GeneratorExit".
             self.logger.warning("Unknown error during connect: %s", err)
             await self._mark_disconnected()
             return False
@@ -381,12 +332,8 @@ class DeviceWriter:
     async def _mark_disconnected(self) -> None:
         """Forget a dropped or half-established connection.
 
-        Reconnecting reopens the GATT connection on the same client
-        object, so the notify subscription and the encryption handshake
-        are gone with it even though the Python object identity has not
-        changed. A standalone writer must therefore re-subscribe and
-        re-run the handshake on the next connect(), so its notifier
-        ownership state and session are cleared here. An attached
+        A standalone writer's notifier ownership and session are cleared so the
+        next connect() re-subscribes and re-runs the handshake. An attached
         writer leaves the reader's notifier, session and client alone.
         """
         self._connected = False
@@ -394,18 +341,15 @@ class DeviceWriter:
         if self._attached:
             return
 
-        # The link may still be up: a key exchange that failed after the
-        # session was established leaves the subscription in place. Drop it
+        # The link may still be up with the subscription in place. Drop it
         # before the link goes, or the next connect() subscribes a second time,
-        # which some backends (bleak-esphome) refuse for good. The reader
-        # unsubscribes the same way in its own _mark_disconnected().
+        # which some backends (bleak-esphome) refuse for good.
         if self.has_notifier and self.client and self.client.is_connected:
             try:
                 await self.client.stop_notify(NOTIFY_UUID)
             except Exception as err:
-                # Cleanup must not hold up the reconnect, but a subscription
-                # the backend kept is exactly what a later double subscribe
-                # would come from, so leave a trace of who refused.
+                # Cleanup must not hold up the reconnect, but a subscription the
+                # backend kept is what a later double subscribe would come from.
                 self.logger.debug("Failed to unsubscribe: %s", err)
         self.has_notifier = False
         self._owns_notifier = False
@@ -425,14 +369,10 @@ class DeviceWriter:
     async def disconnect(self):
         """Disconnect from the device.
 
-        Every step is exception-safe, and the state reset happens in a
-        finally. A backend that has already dropped the link raises things
-        bleak does not wrap (COMError, OSError, RuntimeError), and an
-        exception escaping here used to abort the teardown part way through:
-        _connected stayed set, so the next connect() took its fast path over
-        a notifier that no longer existed, and every later disconnect()
-        repeated the same failing call first, so the writer could never be
-        torn down at all. _mark_disconnected() already tears down this way.
+        Every step is exception-safe and the state reset happens in a finally:
+        a backend that already dropped the link raises things bleak does not
+        wrap (COMError, OSError, RuntimeError), and a reset skipped here leaves
+        the next connect() taking its fast path over a notifier that is gone.
         """
         if not self._connected:
             return
@@ -448,10 +388,9 @@ class DeviceWriter:
                         self.logger.debug("Failed to unsubscribe: %s", err)
                     self.has_notifier = False
 
-                # Only disconnect clients that this writer established.
-                # When attached, the client belongs to the reader: pulling
-                # it down here would kill the reader's connection while the
-                # reader still believes it is connected.
+                # Only disconnect clients this writer established. When attached,
+                # the client belongs to the reader, and pulling it down here
+                # would kill the reader's connection under it.
                 if (
                     not self._attached
                     and self.client
@@ -465,10 +404,9 @@ class DeviceWriter:
                         # debug rather than warning.
                         self.logger.debug("Failed to disconnect: %s", err)
             finally:
-                # These belong to the writer alone, so they are reset even
-                # when a step above raised. Without them the next connect()
-                # skips the subscription and the key exchange, and every
-                # later write fails on the reset session.
+                # These belong to the writer alone, so they are reset even when
+                # a step above raised: without them the next connect() skips the
+                # subscription and the key exchange.
                 self._owns_notifier = False
                 if not self._borrowed_encryption:
                     self.encryption.reset()
@@ -482,9 +420,8 @@ class DeviceWriter:
     async def write(self, field: str, value: Any) -> bool:
         """Write a field, retaining the existing boolean API.
 
-        A pulse control whose state already matches the request is skipped. When
-        that state cannot be read the pulse is still sent, unlike write_verified,
-        which refuses; see _write().
+        A pulse control that already matches the request is skipped even when
+        its state cannot be read; write_verified refuses instead. See _write().
         """
         return await self._write(field, value, verify=False)
 
@@ -493,9 +430,8 @@ class DeviceWriter:
     ) -> WriteVerificationResult:
         """Write a field and read back its actual device state.
 
-        A pulse control is pulsed only once its current state has been
-        established: skipped when that state already matches the request, refused
-        when the state word cannot be read. See the skip in _write().
+        A pulse control is only sent once its current state is known: skipped if
+        it already matches the request, refused if the state word cannot be read.
         """
         result = await self._write(field, value, verify=True)
         assert isinstance(result, WriteVerificationResult)
@@ -520,31 +456,26 @@ class DeviceWriter:
             return WriteVerificationResult(False, False)
 
         # A SharedRegisterControlField is one boolean half of a state word, so
-        # writing it is a read-modify-write of the whole register: the word to
-        # send depends on what is already there, which needs a reader. Which
-        # register, which boolean in the state tuple, and which words are legal
-        # all come from the field itself, so nothing here names a product.
+        # writing it is a read-modify-write: the word to send depends on what is
+        # already there, which needs a reader. The field names the register, the
+        # boolean and the legal words, so nothing here is per model.
         shared_control = (
             field_obj
             if isinstance(field_obj, SharedRegisterControlField)
             else None
         )
         is_shared_control = shared_control is not None
-        # A pulse control has to be checked against the state before it is sent;
-        # see the skip inside the lock below.
+        # A pulse control is checked against the station's state before sending.
         pulse = field_obj if isinstance(field_obj, PulseSwitchField) else None
-        # A one-way switch is checked neither against a state before it is sent
-        # nor by a read-back after it: see the no-op below and the short
-        # circuit that follows the write.
+        # A one-way switch is checked against no state before, and not by a
+        # read-back after.
         one_way = field_obj if isinstance(field_obj, OneWaySwitchField) else None
         device_label = type(self.bluetti_device).__name__
 
         if one_way is not None and value is False:
-            # Asking to turn it off asks for the state the switch is always in,
-            # and no word on that register means "stay on". Answering the
-            # request without a command keeps a consumer that re-issues the
-            # call - Home Assistant does, and it may also reset an optimistic
-            # switch here - off the error path.
+            # Turning it off asks for the state the switch is always in, and no
+            # word on that register means "stay on". Answering without a command
+            # keeps Home Assistant, which re-issues the call, off the error path.
             self.logger.debug(
                 "%s is a one-way switch already reporting off: nothing to send",
                 field,
@@ -612,10 +543,8 @@ class DeviceWriter:
                             )
 
                     if self.config.use_encryption:
-                        # Any encrypted write needs a session, not only a
-                        # verified one. An unverified write used to skip this
-                        # and reach aes_encrypt() with no key, which surfaced
-                        # as a TypeError logged as a generic write failure.
+                        # Any encrypted write needs a session, not just a
+                        # verified one, or aes_encrypt() runs with no key.
                         if not await self._await_encryption_ready():
                             return (
                                 WriteVerificationResult(False, False)
@@ -687,12 +616,10 @@ class DeviceWriter:
 
                     if pulse is not None and self.reader is not None:
                         # A pulse moves the station whichever way it is asked, so
-                        # a request that already matches the state it reports must
-                        # not send one: the station would land in the other state,
-                        # and the read-backs below would report that change as a
-                        # write that had not taken effect. Home Assistant retries
-                        # a switch service call, so the redundant request is the
-                        # common case rather than a corner of it.
+                        # a request that already matches the reported state must
+                        # not send one: the station would land in the other state
+                        # and the read-backs would call that a write that had not
+                        # landed. HA retries switch calls, so this is the norm.
                         current_values = await self.reader.read_locked(
                             [ReadableRegisters(pulse.address, pulse.size)]
                         )
@@ -702,17 +629,11 @@ class DeviceWriter:
 
                         if current is None:
                             # The state word is the only one these controls
-                            # answer, so a read that gets nothing cannot be
-                            # resolved by asking elsewhere.
+                            # answer, so nothing else can settle the direction.
                             if verify:
                                 # A verified write promises a state, and a pulse
-                                # of unknown direction cannot deliver one: it moves
-                                # the station to whichever state it was not in. A
-                                # station already in the state that was asked for
-                                # would leave this call reporting the change it had
-                                # just made as a write that had not landed, which is
-                                # the failure this skip exists to avoid, so an
-                                # unestablished state is not a state to write from.
+                                # of unknown direction cannot deliver one: it
+                                # moves the station to the state it is not in.
                                 self.logger.warning(
                                     "Unable to read the %s state, so the pulse to "
                                     "%d was not sent",
@@ -721,10 +642,10 @@ class DeviceWriter:
                                 )
                                 return WriteVerificationResult(False, False)
 
-                            # A plain write has never promised anything beyond
-                            # sending the command, so it keeps the pulse: refusing
-                            # it would take the control out for a single failed
-                            # read of a register that is polled anyway.
+                            # A plain write only promises to send the command, so
+                            # it keeps the pulse: refusing would take the control
+                            # out on one failed read of a register that is polled
+                            # anyway.
                             self.logger.warning(
                                 "Unable to read the %s state before pulsing %d: "
                                 "sending it anyway",
@@ -786,9 +707,8 @@ class DeviceWriter:
                         except asyncio.TimeoutError:
                             self.logger.warning("Write response timeout")
                             write_succeeded = False
-                            # The answer may still arrive and be taken for the
-                            # next write's: a refusal names no register. Drop
-                            # the link so the next write starts on a fresh one.
+                            # A late answer would be taken for the next write's:
+                            # a refusal names no register. Drop the link.
                             await self._mark_disconnected()
 
                     if not verify:
@@ -799,14 +719,9 @@ class DeviceWriter:
 
                     if one_way is not None:
                         # The action is the station going away, so there is no
-                        # state left to read back and no window worth spending
-                        # looking for one: the read-backs would either find the
-                        # link down or answer from before the write, and either
-                        # way the caller would be told a power off had not
-                        # landed. The station taking the command is the most
-                        # this can confirm, and the field reports off whatever
-                        # happens, so the values the caller gets back are the
-                        # state the switch is in rather than a register read.
+                        # state left to read back: the read-backs would find the
+                        # link down or answer from before the write. The station
+                        # accepting the command is the most this can confirm.
                         self.logger.debug(
                             "Write of %s=%r was accepted; the switch reports "
                             "off and there is no state left to read back",
@@ -820,12 +735,10 @@ class DeviceWriter:
                             verified=True,
                         )
 
-                    # The station needs a moment to reflect a control write in
-                    # its own register, and how long that takes varies. Spend
-                    # the verification window on repeated read-backs rather than
-                    # one fixed pause: the first read-back goes out a second
-                    # after the write, then every 0.5s until the register agrees
-                    # or the window runs out (see _select_verification_delay).
+                    # A station needs a moment to reflect a control write in its
+                    # own register, and how long that takes varies, so the
+                    # window is spent on repeated read-backs rather than one
+                    # fixed pause.
                     window = _select_verification_delay(field_obj)
                     self.logger.debug(
                         "Write verification: device_class=%s field=%s "
@@ -839,14 +752,10 @@ class DeviceWriter:
                     async def read_back() -> dict | None:
                         """One read-back of the register(s) holding the field.
 
-                        None when the attempt produced no usable answer.
-
-                        A shared control word needs no special case here: the
-                        field's own address and size name exactly the register
-                        the read-modify-write targeted, and its parse() decodes
-                        every half of the word. An unknown word makes parse()
-                        raise, which leaves the field out of the answer and
-                        surfaces as a skipped-field streak on the device.
+                        None when the attempt produced no usable answer. A shared
+                        control needs no special case: the field's address and
+                        size name the register that was written, and its parse()
+                        decodes every half of the word.
                         """
                         return await self.reader.read_locked(
                             [
@@ -935,9 +844,8 @@ class DeviceWriter:
                     " next write",
                     describe_bleak_error(err),
                 )
-                # Drop all per-connection state (standalone writer) so
-                # the next write() reconnects, re-subscribes the
-                # notifier and re-runs the encryption handshake.
+                # Drop per-connection state so the next write() reconnects,
+                # re-subscribes and re-runs the key exchange.
                 await self._mark_disconnected()
                 return (
                     WriteVerificationResult(write_succeeded, False)
@@ -945,14 +853,10 @@ class DeviceWriter:
                     else False
                 )
             except Exception as err:
-                # Not only a BleakError can leave a link untrustworthy. An
-                # error part way through a write means a frame may have gone
-                # out whose fate is unknown, and a station that answered with
-                # something this code could not parse usually answers the next
-                # write the same way. Rebuild like the BleakError branch, which
-                # leaves an attached writer's shared client alone: for one of
-                # those, _mark_disconnected only clears this writer's state and
-                # the client's owner reconnects.
+                # Not only a BleakError leaves a link untrustworthy: an error
+                # part way through a write means a frame went out whose fate is
+                # unknown, and a station that answered with something unparseable
+                # usually answers the next write the same way. Rebuild as above.
                 self.logger.warning("Error during write or verification: %s", err)
                 await self._mark_disconnected()
                 return (
@@ -986,14 +890,11 @@ class DeviceWriter:
     async def _notification_handler(self, _: int, data: bytearray):
         """Handle notifications on a connection this writer owns itself.
 
-        Only a standalone writer ever subscribes this callback. A writer
-        attached to a reader's shared connection does not subscribe at all
-        (see attach()), so on the persistent link the reader's own handler is
-        the only one that runs and the two are not twins to keep in step.
-        This handler therefore carries no connection lifecycle and no
-        reconnect logic, but it does have to survive a bad frame: bleak runs
-        the callback as a detached task, so anything raised here is lost and
-        the writer is left waiting for a handshake that can no longer arrive.
+        Only a standalone writer subscribes this; an attached writer does not
+        (see attach()). It carries no connection lifecycle, but it must survive
+        a bad frame: bleak runs the callback as a detached task, so anything
+        raised here is lost and the writer waits for a handshake that can no
+        longer arrive.
         """
         message = Message(data)
 
@@ -1010,9 +911,8 @@ class DeviceWriter:
             if message_type == MessageType.CHALLENGE:
                 response = self.encryption.msg_challenge(message)
                 if response is None:
-                    # A challenge we cannot turn into a reply means there is
-                    # no session to wait for: give up now rather than sit out
-                    # the caller's timeout on a handshake that cannot happen.
+                    # No reply means no session to wait for; fail now rather
+                    # than sit out the caller's timeout.
                     self._fail_handshake()
                     return
                 await self._write_handshake(response, "challenge response")
@@ -1036,13 +936,9 @@ class DeviceWriter:
         try:
             decrypted = Message(self.encryption.aes_decrypt(complete_message, key, iv))
         except ValueError as err:
-            # Same guard, same reasoning as the reader's handler: ValueError
-            # covers the block-alignment check and cryptography's complaints
-            # about a key or IV of the wrong size, and a TypeError for a
-            # missing key is not reachable because getKeyIv() only returns
-            # bytes or a key that was already checked for None. The frame was
-            # taken out of the buffer before the decrypt, so the clear() here
-            # is belt-and-braces rather than the recovery.
+            # ValueError covers the block-alignment check and a key or IV of
+            # the wrong size. The frame was already taken out of the buffer,
+            # so the clear() is belt-and-braces rather than the recovery.
             self.logger.error("Decryption failed: %s", err)
             self.encrypted_buffer.clear()
             return
@@ -1071,12 +967,10 @@ class DeviceWriter:
             return
 
         if decrypted_type == MessageType.CHALLENGE:
-            # A station can restart the exchange inside the encrypted channel,
-            # and this is the only place a standalone writer sees it. Answering
-            # is not a courtesy: the reply is what refreshes the unsecure IV
-            # that the peer pubkey signature is later verified against, so
-            # ignoring the challenge makes the pubkey that follows look like it
-            # carries a bad signature.
+            # A station can restart the exchange inside the encrypted channel.
+            # Answering is not a courtesy: the reply refreshes the unsecure IV
+            # that the peer pubkey signature is verified against, so ignoring
+            # the challenge makes the pubkey that follows look badly signed.
             challenge_response = self.encryption.msg_challenge(decrypted)
             if challenge_response is not None:
                 await self._write_handshake(
@@ -1094,19 +988,11 @@ class DeviceWriter:
                 response = self.encryption.msg_peer_pubkey(decrypted)
             except (InvalidSignature, ValueError) as err:
                 # Usually the stale IV the branch above exists to prevent. A
-                # ValueError instead means the frame never got that far: it was
-                # too short or too long to hold a signed pubkey at all
-                # (verify_and_extract_signed_data() wants exactly 128 bytes), or
-                # the pubkey inside it will not parse. It used to escape into
-                # bleak's detached callback dispatch, where it was lost with the
-                # handshake left marked healthy, so connect() waited out its
-                # whole timeout for keys that could no longer arrive.
-                # The session cannot be salvaged either way, so report the
-                # handshake as failed instead of waiting on keys that never
-                # settle, and drop the session the link would otherwise keep
-                # encrypting with. Only a new connection makes the peer challenge
-                # again; tearing the link down is not this writer's job, since
-                # the reader owns it wherever this handler does not run at all.
+                # ValueError means the frame was too short or too long to hold a
+                # signed pubkey at all (128 bytes), or the pubkey inside it will
+                # not parse. Either way the session cannot be salvaged, and only
+                # a new connection makes the peer challenge again; tearing the
+                # link down is not this writer's job.
                 self.logger.warning(
                     "Peer pubkey rejected (%s)", str(err) or "bad signature"
                 )
@@ -1127,9 +1013,7 @@ class DeviceWriter:
                 self.logger.warning("Key exchange rejected: %s", err)
                 self._fail_handshake()
                 return
-            # A finished exchange supersedes any earlier failure on this link,
-            # so the writer never reports a working session and a failed
-            # handshake at the same time.
+            # A finished exchange supersedes any earlier failure on this link.
             self.handshake_failed = False
             self._handshake_failed_event.clear()
             self.encryption_ready.set()
